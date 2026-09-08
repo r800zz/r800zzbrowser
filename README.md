@@ -68,6 +68,13 @@ The original Gecko used by Wolvic does not support WebXR AR.
 
 The Chromium version includes fixes for Wolvic Chromium, including support for HTML `<select>` elements.
 
+## Web Engine Source Code
+
+The modified web engine source code used by R800ZZbrowser is available here:
+
+* Gecko / GeckoView: https://github.com/r800zz/wolvic-gecko-r800zz
+* Chromium: https://github.com/r800zz/wolvic-chromium
+
 ## Features
 
 * Wolvic-based VR web browser
