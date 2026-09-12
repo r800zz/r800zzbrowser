@@ -1,5 +1,7 @@
 # R800ZZbrowser
 
+[English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [ภาษาไทย](README_th.md) | [中文](README_zh.md) | [한국어](README_ko.md) | [日本語](README_ja.md)
+
 R800ZZbrowser is a modified Wolvic-based web browser and VR video player for PICO and Meta Quest devices.
 
 It includes major modifications to Wolvic, Gecko, and Chromium for VR, AR, passthrough, chroma key compositing, and VR180 playback.
@@ -162,4 +164,3 @@ R800ZZ
 Official website:
 
 https://vr180g.com/browser/browser.php?l=en
-
