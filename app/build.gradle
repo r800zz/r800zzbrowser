@@ -53,8 +53,8 @@ def isChromiumAvailable = {
 // Version names for Gecko and Chromium releases.
 //def GECKO_RELEASE_VERSION_NAME = '2.0'
 //def CHROMIUM_RELEASE_VERSION_NAME = '1.4'
-def GECKO_RELEASE_VERSION_NAME = '1.0'
-def CHROMIUM_RELEASE_VERSION_NAME = '1.0'
+def GECKO_RELEASE_VERSION_NAME = '1.1'
+def CHROMIUM_RELEASE_VERSION_NAME = '1.1'
 
 android {
     namespace 'com.r800zz.r800zzbrowser'
@@ -66,7 +66,7 @@ android {
         ndk { abiFilters "arm64-v8a" }
         versionCode generatedVersionCode
         //versionName "1.9"
-        versionName "1.0"
+        versionName "1.1"
         buildConfigField "String", "GIT_HASH", "\"${getGitHash()}\""
         buildConfigField "Boolean", "DISABLE_CRASH_RESTART", getCrashRestartDisabled()
         buildConfigField "String", "AMO_COLLECTION", "\"fxr\""
