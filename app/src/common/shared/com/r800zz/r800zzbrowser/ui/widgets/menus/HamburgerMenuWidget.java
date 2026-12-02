@@ -30,6 +30,7 @@ import com.r800zz.r800zzbrowser.ui.widgets.UIWidget;
 import com.r800zz.r800zzbrowser.ui.widgets.WidgetManagerDelegate;
 import com.r800zz.r800zzbrowser.ui.widgets.WidgetPlacement;
 import com.r800zz.r800zzbrowser.ui.widgets.Windows;
+import com.r800zz.r800zzbrowser.ui.widgets.dialogs.PromptDialogWidget;
 import com.r800zz.r800zzbrowser.utils.AnimationHelper;
 import com.r800zz.r800zzbrowser.utils.ViewUtils;
 
@@ -218,13 +219,13 @@ public class HamburgerMenuWidget extends UIWidget implements
     }
 
     private void refreshHttpApiSetting() {
-        if (!HttpApiSettings.isSupported() || mHttpApiSettingPending) {
+        if (mHttpApiSettingPending) {
             return;
         }
 
         mHttpApiSettingPending = true;
         updateItems();
-        HttpApiSettings.getAllowed().then(allowed -> {
+        HttpApiSettings.getAllowed(getContext()).then(allowed -> {
             mHttpApiAllowed = allowed;
             mHttpApiSettingPending = false;
             updateItems();
@@ -246,10 +247,29 @@ public class HamburgerMenuWidget extends UIWidget implements
         boolean allow = !mHttpApiAllowed;
         mHttpApiSettingPending = true;
         updateItems();
-        HttpApiSettings.setAllowed(allow).then(ignored -> {
+        HttpApiSettings.setAllowed(getContext(), allow).then(ignored -> {
             mHttpApiAllowed = allow;
             mHttpApiSettingPending = false;
             updateItems();
+            if (HttpApiSettings.requiresRestart()) {
+                if (isVisible()) {
+                    hide(REMOVE_WIDGET, false);
+                }
+                mWidgetManager.getFocusedWindow().showConfirmPrompt(
+                        getContext().getString(R.string.restart_dialog_restart),
+                        getContext().getString(R.string.hamburger_menu_allow_http_api_restart,
+                                getContext().getString(R.string.app_name)),
+                        new String[] {
+                                getContext().getString(R.string.restart_later_dialog_button),
+                                getContext().getString(R.string.hamburger_menu_exit_r800zz_browser),
+                        },
+                        (index, isChecked) -> {
+                            if (index == PromptDialogWidget.POSITIVE) {
+                                mWidgetManager.saveState();
+                                ((VRBrowserActivity) getContext()).finishAndRemoveTask();
+                            }
+                        });
+            }
             return null;
         }, error -> {
             mHttpApiSettingPending = false;

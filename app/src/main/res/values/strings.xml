@@ -2171,6 +2171,7 @@ the Select` button. When clicked it bookmarks all the previously selected tabs -
     <string name="hamburger_menu_find_in_page">Find in Page</string>
     <string name="hamburger_menu_allow_http_api">Allow HTTP API</string>
     <string name="hamburger_menu_allow_http_api_error">Could not change the Allow HTTP API setting.</string>
+    <string name="hamburger_menu_allow_http_api_restart">Exit and reopen %1$s to apply the Allow HTTP API setting.</string>
 
     <!-- This string is displayed inside the Hamburger menu at the right of the navigation bar. When clicked
          it opens the addons panel -->

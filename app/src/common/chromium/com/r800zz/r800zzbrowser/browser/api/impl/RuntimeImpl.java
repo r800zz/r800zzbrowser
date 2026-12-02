@@ -189,6 +189,10 @@ public class RuntimeImpl implements WRuntime {
         PathUtils.setPrivateDataDirectorySuffix(PRIVATE_DATA_DIRECTORY_SUFFIX);
 
         CommandLine.init(new String[] {});
+        if (HttpApiSettings.isAllowed(context)) {
+            CommandLine.getInstance().appendSwitchWithValue(
+                    "blink-settings", "allowRunningOfInsecureContent=true");
+        }
         if (BuildConfig.DEBUG)
             CommandLine.getInstance().appendSwitchWithValue("enable-logging", "stderr");
 
