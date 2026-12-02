@@ -52,6 +52,7 @@ public class HamburgerMenuAdapter extends RecyclerView.Adapter<RecyclerView.View
         @MenuItem.MenuItemType
         int mItemType;
         int mId;
+        boolean mEnabled;
         String mAddonId;
         String mTitle;
         @DrawableRes
@@ -64,6 +65,7 @@ public class HamburgerMenuAdapter extends RecyclerView.Adapter<RecyclerView.View
         public MenuItem(@NonNull Builder builder) {
             mItemType = builder.mItemType;
             mId = builder.mId;
+            mEnabled = builder.mEnabled;
             mAddonId = builder.mAddonId;
             mTitle = builder.mTitle;
             mIcon = builder.mIcon;
@@ -125,6 +127,7 @@ public class HamburgerMenuAdapter extends RecyclerView.Adapter<RecyclerView.View
             @MenuItem.MenuItemType
             int mItemType;
             int mId = -1;
+            boolean mEnabled = true;
             String mAddonId = "";
             String mTitle;
             @DrawableRes
@@ -137,6 +140,11 @@ public class HamburgerMenuAdapter extends RecyclerView.Adapter<RecyclerView.View
             public Builder(@MenuItem.MenuItemType int type, @Nullable Function<MenuItem, Void> callback) {
                 this.mItemType = type;
                 this.mCallback = callback;
+            }
+
+            public MenuItem.Builder withEnabled(boolean enabled) {
+                this.mEnabled = enabled;
+                return this;
             }
 
             public MenuItem.Builder withId(int id) {
@@ -213,6 +221,7 @@ public class HamburgerMenuAdapter extends RecyclerView.Adapter<RecyclerView.View
                     return Objects.equals(newItem.mItemType, oldItem.mItemType) &&
                             Objects.equals(newItem.mTitle, oldItem.mTitle) &&
                             Objects.equals(newItem.mIcon, oldItem.mIcon) &&
+                            newItem.mEnabled == oldItem.mEnabled &&
                             Objects.equals(newItem.mCallback, oldItem.mCallback) &&
                             Objects.equals(newItem.mAction, oldItem.mAction) &&
                             Objects.equals(newItem.mAddonId, oldItem.mAddonId);
@@ -269,10 +278,19 @@ public class HamburgerMenuAdapter extends RecyclerView.Adapter<RecyclerView.View
         if (holder instanceof HamburgerMenuItemHolder) {
             HamburgerMenuItemHolder viewHolder = (HamburgerMenuItemHolder) holder;
             viewHolder.binding.setItem(item);
-            viewHolder.binding.container.setTag(R.string.position_tag, position);
-            viewHolder.binding.container.setOnHoverListener(mHoverListener);
-            ViewUtils.setStickyClickListener(viewHolder.binding.container, callback);
-            setBackground(viewHolder.binding.container, item, position);
+            View row = viewHolder.binding.container;
+            row.setTag(R.string.position_tag, position);
+            row.setEnabled(item.mEnabled);
+            row.setClickable(item.mEnabled);
+            row.setFocusable(item.mEnabled);
+            row.setAlpha(item.mEnabled ? 1.0f : 0.45f);
+            row.setOnHoverListener(item.mEnabled ? mHoverListener : null);
+            if (item.mEnabled) {
+                ViewUtils.setStickyClickListener(row, callback);
+            } else {
+                row.setOnTouchListener(null);
+            }
+            setBackground(row, item, position);
 
         } else if (holder instanceof HamburgerMenuItemAddonHolder) {
             HamburgerMenuItemAddonHolder viewHolder = (HamburgerMenuItemAddonHolder) holder;

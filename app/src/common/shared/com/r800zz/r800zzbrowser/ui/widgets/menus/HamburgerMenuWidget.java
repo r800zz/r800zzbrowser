@@ -4,9 +4,11 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Build;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.webkit.URLUtil;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -18,6 +20,7 @@ import com.r800zz.r800zzbrowser.R;
 import com.r800zz.r800zzbrowser.VRBrowserActivity;
 import com.r800zz.r800zzbrowser.browser.SettingsStore;
 import com.r800zz.r800zzbrowser.browser.adapter.ComponentsAdapter;
+import com.r800zz.r800zzbrowser.browser.api.impl.HttpApiSettings;
 import com.r800zz.r800zzbrowser.browser.api.WSessionSettings;
 import com.r800zz.r800zzbrowser.browser.engine.Session;
 import com.r800zz.r800zzbrowser.browser.engine.SessionStore;
@@ -51,7 +54,6 @@ public class HamburgerMenuWidget extends UIWidget implements
         void onSaveWebApp();
         void onVrWebgl(); //r800zz
         void onPassthrough();
-        void onAiPassthrough(); //r800zz
         boolean isPassthroughEnabled();
         void onGreenChromaKey(); //r800zz
         void onBlackChromaKey(); //r800zz
@@ -82,6 +84,8 @@ public class HamburgerMenuWidget extends UIWidget implements
     private ArrayList<HamburgerMenuAdapter.MenuItem> mItems;
     private MenuDelegate mDelegate;
     private int mCurrentUAMode;
+    @Nullable private Boolean mHttpApiAllowed;
+    private boolean mHttpApiSettingPending;
 
     public HamburgerMenuWidget(@NonNull Context aContext) {
         super(aContext);
@@ -142,6 +146,7 @@ public class HamburgerMenuWidget extends UIWidget implements
     @Override
     public void show(int aShowFlags) {
         super.show(aShowFlags);
+        refreshHttpApiSetting();
         if (mWidgetManager == null) {
             internalShow(false);
         } else {
@@ -212,6 +217,49 @@ public class HamburgerMenuWidget extends UIWidget implements
         mDelegate = delegate;
     }
 
+    private void refreshHttpApiSetting() {
+        if (!HttpApiSettings.isSupported() || mHttpApiSettingPending) {
+            return;
+        }
+
+        mHttpApiSettingPending = true;
+        updateItems();
+        HttpApiSettings.getAllowed().then(allowed -> {
+            mHttpApiAllowed = allowed;
+            mHttpApiSettingPending = false;
+            updateItems();
+            return null;
+        }, error -> {
+            mHttpApiAllowed = null;
+            mHttpApiSettingPending = false;
+            updateItems();
+            Log.w("HamburgerMenuWidget", "Could not read the HTTP API setting", error);
+            return null;
+        });
+    }
+
+    private void toggleHttpApiSetting() {
+        if (mHttpApiAllowed == null || mHttpApiSettingPending) {
+            return;
+        }
+
+        boolean allow = !mHttpApiAllowed;
+        mHttpApiSettingPending = true;
+        updateItems();
+        HttpApiSettings.setAllowed(allow).then(ignored -> {
+            mHttpApiAllowed = allow;
+            mHttpApiSettingPending = false;
+            updateItems();
+            return null;
+        }, error -> {
+            mHttpApiSettingPending = false;
+            updateItems();
+            Log.w("HamburgerMenuWidget", "Could not change the HTTP API setting", error);
+            Toast.makeText(getContext(), R.string.hamburger_menu_allow_http_api_error, Toast.LENGTH_SHORT).show();
+            return null;
+        });
+    }
+
     private void updateItems() {
         mItems = new ArrayList<>();
 
@@ -219,7 +267,19 @@ public class HamburgerMenuWidget extends UIWidget implements
         if (!mWidgetManager.getFocusedWindow().isKioskMode()) {
             final Session activeSession = SessionStore.get().getActiveSession();
 
-            if (!BuildConfig.FLAVOR_backend.equals("chromium")) {
+            mItems.add(new HamburgerMenuAdapter.MenuItem.Builder(
+                    HamburgerMenuAdapter.MenuItem.TYPE_DEFAULT,
+                    menuItem -> {
+                        toggleHttpApiSetting();
+                        return null;
+                    })
+                    .withTitle(getContext().getString(R.string.hamburger_menu_allow_http_api))
+                    .withIcon(Boolean.TRUE.equals(mHttpApiAllowed) ?
+                            R.drawable.ic_button_checkbox_on : R.drawable.ic_button_checkbox_off)
+                    .withEnabled(mHttpApiAllowed != null && !mHttpApiSettingPending)
+                    .build());
+
+            if (!BuildConfig.FLAVOR.equals("chromium")) {
                 mItems.add(new HamburgerMenuAdapter.MenuItem.Builder(
                         HamburgerMenuAdapter.MenuItem.TYPE_ADDONS_SETTINGS,
                         (menuItem) -> {
@@ -369,19 +429,6 @@ public class HamburgerMenuWidget extends UIWidget implements
                     .withIcon(mDelegate != null && mDelegate.isPassthroughEnabled() ? R.drawable.baseline_visibility_24 : R.drawable.baseline_visibility_off_24)
                     .build());
         }
-
-        mItems.add(new HamburgerMenuAdapter.MenuItem.Builder( //r800zz
-        HamburgerMenuAdapter.MenuItem.TYPE_DEFAULT, //r800zz
-        (menuItem) -> { //r800zz
-            if (mDelegate != null) { //r800zz
-                mDelegate.onAiPassthrough(); //r800zz
-                updateItems(); //r800zz
-            } //r800zz
-            return null; //r800zz
-        }) //r800zz
-        .withTitle(getContext().getString(R.string.hamburger_menu_toggle_ai_passthrough)) //r800zz
-        .withIcon(mDelegate != null && mDelegate.getChromaKeyMode()==6 ? R.drawable.baseline_visibility_24 : R.drawable.baseline_visibility_off_24) //r800zz
-        .build()); //r800zz
 
         mItems.add(new HamburgerMenuAdapter.MenuItem.Builder( //r800zz
         HamburgerMenuAdapter.MenuItem.TYPE_DEFAULT, //r800zz

@@ -100,7 +100,7 @@ public class SettingsWidget extends UIDialog implements SettingsView.Delegate {
 
     @SuppressLint("ClickableViewAccessibility")
     private void initialize() {
-        mAreMozillaAccountsDisabled = BuildConfig.FLAVOR_backend.equals("chromium");
+        mAreMozillaAccountsDisabled = BuildConfig.FLAVOR.equals("chromium");
 
         mSettingsViewModel = new ViewModelProvider(
                 (VRBrowserActivity)getContext(),

@@ -40,12 +40,9 @@ namespace crow {
         for (int i = 0; i < numXRLayers; ++i) {
             device::Eye eye = i == 0 ? device::Eye::Left : device::Eye::Right;
             xrLayers[i].eyeVisibility = GetEyeVisibility(i);
-#if PICOXR
-            // Seems like Pico does not properly use the layerSpace.
-            xrLayers[i].pose =  MatrixToXrPose(layer->GetModelTransform(eye).Translate(-kAverageHeight));
-#else
-            xrLayers[i].pose =  MatrixToXrPose(layer->GetModelTransform(eye));
-#endif
+            auto model = layer->GetModelTransform(eye);
+            if (DeviceUtils::IsPico()) model = model.Translate(-kAverageHeight);
+            xrLayers[i].pose = MatrixToXrPose(model);
             xrLayers[i].size.width = layer->GetWorldWidth();
             xrLayers[i].size.height = layer->GetWorldHeight();
             device::EyeRect rect = layer->GetTextureRect(eye);
@@ -84,10 +81,10 @@ namespace crow {
 
             auto scale = layer->GetModelTransform(eye).GetScale();
             auto model = layer->GetModelTransform(eye).Scale({1/scale.x(), 1/scale.y(), 1/scale.z()});
-#if PICOXR
-            // Seems like Pico does not properly use the layerSpace.
-            model = model.Translate(-kAverageHeight);
-#endif
+            if (DeviceUtils::IsPico()) {
+              // Seems like Pico does not properly use the layerSpace.
+              model = model.Translate(-kAverageHeight);
+            }
             xrLayers[i].eyeVisibility = GetEyeVisibility(i);
             xrLayers[i].pose.position = MatrixToXrPose(model).position;
             xrLayers[i].pose.orientation = MatrixToXrPose(layer->GetRotation()).orientation;
@@ -244,10 +241,8 @@ fix vr180
             xrLayers[i].bias.y = translation.y();
 */
 
-#if defined(OCULUSVR) || defined(PFDMXR)
             if (mLayerImageLayout != XR_NULL_HANDLE)
       PushNextXrStructureInChain((XrBaseInStructure&)xrLayers[i], (XrBaseInStructure&)*mLayerImageLayout);
-#endif
         }
     }
 

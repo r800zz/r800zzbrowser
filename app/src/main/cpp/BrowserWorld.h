@@ -52,7 +52,6 @@ public:
   void TriggerHapticFeedback(const float aPulseDuration, const float aPulseIntensity, const int aControllerId);
   void TogglePassthrough();
   void SetChromaKeyMode(int aMode, int aWindowHandle); //r800zz
-  void SetAiSegmentationMask(const std::vector<uint8_t>& aMask, int aWidth, int aHeight); //r800zz
   bool IsChromaKeyEnabled() const; //r800zz
   enum class LockMode { NO_LOCK, HEAD, CONTROLLER };
   void SetLockMode(LockMode);
@@ -87,9 +86,6 @@ public:
   void SetHandTrackingEnabled(bool);
   JNIEnv* GetJNIEnv() const;
   void OnReorient() override;
-#if HVR
-  bool WasButtonAppPressed();
-#endif
 protected:
   struct State;
   static BrowserWorldPtr Create();
@@ -105,9 +101,6 @@ protected:
   void DrawSplashAnimation(device::Eye aEye);
   void CreateSkyBox(const std::string& aBasePath, const std::string& aExtension);
 private:
-#if defined(OCULUSVR) && defined(STORE_BUILD)
-  void ProcessOVRPlatformEvents();
-#endif
   vrb::Matrix GetActiveControllerOrientation() const;
   void ThrottledWindowDistanceComputation(const vrb::Matrix& reorientTransform);
   State& m;

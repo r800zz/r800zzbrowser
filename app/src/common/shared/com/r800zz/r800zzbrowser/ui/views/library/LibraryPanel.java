@@ -222,7 +222,7 @@ public class LibraryPanel extends FrameLayout {
 
         mBinding.tabcontent.removeAllViews();
 
-        if (BuildConfig.FLAVOR_backend.equals("chromium")) {
+        if (BuildConfig.FLAVOR.equals("chromium")) {
             mBinding.addons.setVisibility(View.GONE);
         }
 

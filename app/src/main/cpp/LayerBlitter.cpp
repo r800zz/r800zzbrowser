@@ -4,6 +4,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "LayerBlitter.h"
+#include "DeviceUtils.h"
 
 #include <chrono>
 
@@ -13,8 +14,6 @@
 #include "vrb/ShaderUtil.h"
 #include "vrb/TextureSurface.h"
 #include "vrb/gl.h"
-#include "VRBrowser.h" //r800zz
-#include <vector> //r800zz
 
 namespace {
 
@@ -36,11 +35,6 @@ constexpr float kAutoChromaLockedColorThreshold = 0.035f; //r800zz Squared RGB d
 constexpr int kAutoChromaMinimumMatchingSamples = 4;
 constexpr int kAutoChromaStartHitCount = 2; //r800zz
 constexpr int kAutoChromaStopMissCount = 5; //r800zz
-constexpr GLsizei kAiSegmentationSampleSize = 256; //r800zz
-//constexpr GLsizei kAiSegmentationSampleSize = 512; //r800zz
-//constexpr GLsizei kAiSegmentationSampleSize = 1024; //r800zz
-constexpr bool kAiSegmentationUseFullSize = false; //r800zz Set true to restore full-size AI input.
-constexpr std::chrono::milliseconds kAiSegmentationSampleInterval(100); //r800zz
 
 const char* sAutoChromaFragmentShader = R"SHADER(
 #extension GL_OES_EGL_image_external : require
@@ -54,8 +48,7 @@ void main() {
 }
 )SHADER";
 
-#if defined(PICOXR)
-const char* sFragmentShader = R"SHADER(
+const char* sPicoFragmentShader = R"SHADER(
 #extension GL_OES_EGL_image_external : require
 precision mediump float;
 
@@ -68,8 +61,6 @@ uniform vec3 u_autoChromaKeyColor; //r800zz
 uniform float u_blackChromaEnabled; //r800zz
 uniform float u_whiteChromaEnabled; //r800zz
 uniform float u_skyBlueChromaEnabled; //r800zz
-uniform sampler2D u_aiMaskTexture; //r800zz
-uniform float u_aiPassthroughEnabled; //r800zz
 
 varying vec2 v_uv;
 
@@ -105,23 +96,6 @@ void main() {
   } else { //r800zz
     color = texture2D(u_texture0, v_uv); //r800zz
   } //r800zz
-
-//
-  if (u_aiPassthroughEnabled > 0.5) { //r800zz
-    vec2 aiUV = vec2(sampleUV.x, 1.0 - sampleUV.y); //r800zz
-    float personMask = texture2D(u_aiMaskTexture, aiUV).r; //r800zz
-  
-    //float personAlpha = personMask; //r800zz
-    float personAlpha = personMask > 0.01 ? 1.0 : 0.0; //r800zz
-  
-    color.a *= personAlpha; //r800zz
-    color.rgb *= personAlpha; //r800zz
-  
-    if (color.a < 0.01) { //r800zz
-      color = vec4(0.0); //r800zz
-    } //r800zz
-  } //r800zz
-//
 
   if (u_chromaKeyEnabled > 0.5) {
     if (u_autoChromaEnabled > 0.5) {
@@ -202,8 +176,8 @@ void main() {
   gl_FragColor = color;
 }
 )SHADER";
-#else
-const char* sFragmentShader = R"SHADER(
+
+const char* sMetaFragmentShader = R"SHADER(
 #extension GL_OES_EGL_image_external : require
 precision mediump float;
 
@@ -216,8 +190,6 @@ uniform vec3 u_autoChromaKeyColor; //r800zz
 uniform float u_blackChromaEnabled; //r800zz
 uniform float u_whiteChromaEnabled; //r800zz
 uniform float u_skyBlueChromaEnabled; //r800zz
-uniform sampler2D u_aiMaskTexture; //r800zz
-uniform float u_aiPassthroughEnabled; //r800zz
 
 varying vec2 v_uv;
 
@@ -261,22 +233,6 @@ if (u_flipY > 0.5) {
   normalUV.y = 1.0 - normalUV.y; //r800zz Flip external texture vertically on Oculus FBO path.
 }
   color = texture2D(u_texture0, normalUV); //r800zz
-} //r800zz
-//
-
-//
-if (u_aiPassthroughEnabled > 0.5) { //r800zz
-  vec2 aiUV = vec2(sampleUV.x, 1.0 - sampleUV.y); //r800zz
-  float personMask = texture2D(u_aiMaskTexture, aiUV).r; //r800zz
-
-  float personAlpha = personMask; //r800zz
-
-  color.a *= personAlpha; //r800zz
-  color.rgb *= personAlpha; //r800zz
-
-  if (color.a < 0.01) { //r800zz
-    color = vec4(0.0); //r800zz
-  } //r800zz
 } //r800zz
 //
 
@@ -359,7 +315,6 @@ if (u_chromaKeyEnabled > 0.5) {
   gl_FragColor = color;
 }
 )SHADER";
-#endif
 
 const GLfloat sVertices[] = {
     -1.0f,  1.0f, 0.0f,
@@ -393,8 +348,6 @@ struct LayerBlitter::State : public vrb::ResourceGL::State {
   GLint uBlackChromaEnabled = -1; //r800zz
   GLint uWhiteChromaEnabled = -1; //r800zz
   GLint uSkyBlueChromaEnabled = -1; //r800zz
-  GLint uAiMaskTexture = -1; //r800zz
-  GLint uAiPassthroughEnabled = -1; //r800zz
   GLint uAutoChromaKeyColor = -1; //r800zz
   GLuint autoChromaVertexShader = 0;
   GLuint autoChromaFragmentShader = 0;
@@ -411,16 +364,6 @@ struct LayerBlitter::State : public vrb::ResourceGL::State {
   int autoChromaConsecutiveMisses = 0; //r800zz
   GLfloat autoChromaCandidateColor[3] = {0.0f, 1.0f, 0.0f}; //r800zz Not used for rendering.
   GLfloat autoChromaKeyColor[3] = {0.0f, 1.0f, 0.0f}; //r800zz Locked rendering color.
-  GLuint aiSegmentationFramebuffer = 0; //r800zz
-  GLuint aiSegmentationTexture = 0; //r800zz
-  int aiSegmentationWidth = 0; //r800zz
-  int aiSegmentationHeight = 0; //r800zz
-  std::chrono::steady_clock::time_point aiSegmentationLastSampleTime; //r800zz
-  bool aiSegmentationHasSampleTime = false; //r800zz
-  GLuint aiMaskTexture = 0; //r800zz
-  int aiMaskWidth = 0; //r800zz
-  int aiMaskHeight = 0; //r800zz
-  bool aiMaskValid = false; //r800zz
 };
 
 LayerBlitterPtr
@@ -431,44 +374,6 @@ LayerBlitter::Create(vrb::CreationContextPtr& aContext) {
 LayerBlitter::LayerBlitter(State& aState, vrb::CreationContextPtr& aContext)
     : vrb::ResourceGL(aState, aContext)
     , m(aState) {}
-
-void
-LayerBlitter::SetAiSegmentationMask(const std::vector<uint8_t>& aMask,
-                                    int aWidth,
-                                    int aHeight) { //r800zz
-  if (aMask.empty() || aWidth <= 0 || aHeight <= 0 ||
-      aMask.size() != static_cast<size_t>(aWidth * aHeight)) {
-    m.aiMaskValid = false; //r800zz
-    return;
-  }
-
-  if (!m.aiMaskTexture) {
-    VRB_GL_CHECK(glGenTextures(1, &m.aiMaskTexture)); //r800zz
-  }
-
-  VRB_GL_CHECK(glBindTexture(GL_TEXTURE_2D, m.aiMaskTexture)); //r800zz
-  VRB_GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)); //r800zz
-  VRB_GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)); //r800zz
-  VRB_GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)); //r800zz
-  VRB_GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)); //r800zz
-
-  VRB_GL_CHECK(glTexImage2D(
-      GL_TEXTURE_2D,
-      0,
-      GL_LUMINANCE,
-      aWidth,
-      aHeight,
-      0,
-      GL_LUMINANCE,
-      GL_UNSIGNED_BYTE,
-      aMask.data())); //r800zz
-
-  VRB_GL_CHECK(glBindTexture(GL_TEXTURE_2D, 0)); //r800zz
-
-  m.aiMaskWidth = aWidth; //r800zz
-  m.aiMaskHeight = aHeight; //r800zz
-  m.aiMaskValid = true; //r800zz
-}
 
 void
 LayerBlitter::Draw(const vrb::TextureSurfacePtr& aTexture,
@@ -485,7 +390,6 @@ LayerBlitter::Draw(const vrb::TextureSurfacePtr& aTexture,
   const bool blackChromaEnabled = aChromaKeyMode == 3; //r800zz
   const bool whiteChromaEnabled = aChromaKeyMode == 4; //r800zz
   const bool skyBlueChromaEnabled = aChromaKeyMode == 5; //r800zz
-  const bool aiPassthroughEnabled = aChromaKeyMode == 6; //r800zz
 
   const GLboolean depthEnabled = glIsEnabled(GL_DEPTH_TEST);
   const GLboolean blendEnabled = glIsEnabled(GL_BLEND);
@@ -679,134 +583,6 @@ LayerBlitter::Draw(const vrb::TextureSurfacePtr& aTexture,
     }
   }
 
-//
-if (!aiPassthroughEnabled) { //r800zz
-  m.aiSegmentationHasSampleTime = false; //r800zz
-} //r800zz
-
-//
-//const int aiWidth = aLayer->GetWidth(); //r800zz
-//const int aiHeight = aLayer->GetHeight(); //r800zz
-const int aiWidth = kAiSegmentationSampleSize;  //r800zz MODNet fixed square input
-const int aiHeight = kAiSegmentationSampleSize; //r800zz MODNet fixed square input
-
-if (aiPassthroughEnabled &&
-    m.aiSegmentationTexture &&
-    aiWidth > 0 && aiHeight > 0 &&
-    (m.aiSegmentationWidth != aiWidth ||
-     m.aiSegmentationHeight != aiHeight)) { //r800zz
-
-  GLint previousTexture = 0; //r800zz
-  GLint previousActiveTexture = 0; //r800zz
-
-  VRB_GL_CHECK(glGetIntegerv(
-      GL_ACTIVE_TEXTURE, &previousActiveTexture)); //r800zz
-  VRB_GL_CHECK(glActiveTexture(GL_TEXTURE0)); //r800zz
-  VRB_GL_CHECK(glGetIntegerv(
-      GL_TEXTURE_BINDING_2D, &previousTexture)); //r800zz
-
-  VRB_GL_CHECK(glBindTexture(
-      GL_TEXTURE_2D, m.aiSegmentationTexture)); //r800zz
-
-  VRB_GL_CHECK(glTexImage2D(
-      GL_TEXTURE_2D,
-      0,
-      GL_RGBA,
-      aiWidth,
-      aiHeight,
-      0,
-      GL_RGBA,
-      GL_UNSIGNED_BYTE,
-      nullptr)); //r800zz
-
-  m.aiSegmentationWidth = aiWidth; //r800zz
-  m.aiSegmentationHeight = aiHeight; //r800zz
-
-  VRB_GL_CHECK(glBindTexture(
-      GL_TEXTURE_2D, (GLuint)previousTexture)); //r800zz
-  VRB_GL_CHECK(glActiveTexture(
-      (GLenum)previousActiveTexture)); //r800zz
-}
-//
-
-const auto aiNow = std::chrono::steady_clock::now(); //r800zz
-const bool aiSampleDue =
-    !m.aiSegmentationHasSampleTime ||
-    aiNow - m.aiSegmentationLastSampleTime >= kAiSegmentationSampleInterval; //r800zz
-
-  if (aiPassthroughEnabled &&
-      m.autoChromaProgram &&
-      m.aiSegmentationFramebuffer &&
-      aiSampleDue) { //r800zz
-  
-    m.aiSegmentationLastSampleTime = aiNow; //r800zz
-    m.aiSegmentationHasSampleTime = true; //r800zz
-  
-    GLint previousFramebuffer = 0; //r800zz
-    GLint previousViewport[4] = {0, 0, 0, 0}; //r800zz
-  
-    VRB_GL_CHECK(glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer)); //r800zz
-    VRB_GL_CHECK(glGetIntegerv(GL_VIEWPORT, previousViewport)); //r800zz
-  
-    VRB_GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, m.aiSegmentationFramebuffer)); //r800zz
-    //VRB_GL_CHECK(glViewport( 0, 0, kAiSegmentationSampleSize, kAiSegmentationSampleSize)); //r800zz
-
-    VRB_GL_CHECK(glViewport( 0, 0, aiWidth, aiHeight)); //r800zz
-  
-    VRB_GL_CHECK(glDisable(GL_DEPTH_TEST)); //r800zz
-    VRB_GL_CHECK(glDisable(GL_BLEND)); //r800zz
-    VRB_GL_CHECK(glDisable(GL_CULL_FACE)); //r800zz
-  
-    VRB_GL_CHECK(glUseProgram(m.autoChromaProgram)); //r800zz
-    VRB_GL_CHECK(glActiveTexture(GL_TEXTURE0)); //r800zz
-    VRB_GL_CHECK(glBindTexture(GL_TEXTURE_EXTERNAL_OES, aTexture->GetHandle())); //r800zz
-    VRB_GL_CHECK(glUniform1i(m.autoChromaUTexture0, 0)); //r800zz
-  
-    VRB_GL_CHECK(glVertexAttribPointer(
-        (GLuint)m.autoChromaAPosition, 3, GL_FLOAT,
-        GL_FALSE, 0, sVertices)); //r800zz
-    VRB_GL_CHECK(glEnableVertexAttribArray((GLuint)m.autoChromaAPosition)); //r800zz
-  
-    VRB_GL_CHECK(glVertexAttribPointer(
-        (GLuint)m.autoChromaAUV, 2, GL_FLOAT,
-        GL_FALSE, 0, sUVs)); //r800zz
-    VRB_GL_CHECK(glEnableVertexAttribArray((GLuint)m.autoChromaAUV)); //r800zz
-  
-    VRB_GL_CHECK(glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)); //r800zz
-  
-    std::vector<GLubyte> pixels( aiWidth * aiHeight * 4); //r800zz
-  
-
-VRB_GL_CHECK(glReadPixels(
-    0, 0,
-    aiWidth,
-    aiHeight,
-    GL_RGBA,
-    GL_UNSIGNED_BYTE,
-    pixels.data())); //r800zz
-
-VRBrowser::ProcessSegmentationFrame(
-    pixels.data(),
-    aiWidth,
-    aiHeight); //r800zz
-  
-    VRB_GL_CHECK(glDisableVertexAttribArray((GLuint)m.autoChromaAPosition)); //r800zz
-    VRB_GL_CHECK(glDisableVertexAttribArray((GLuint)m.autoChromaAUV)); //r800zz
-    VRB_GL_CHECK(glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0)); //r800zz
-    VRB_GL_CHECK(glActiveTexture(GL_TEXTURE1)); //r800zz
-    VRB_GL_CHECK(glBindTexture(GL_TEXTURE_2D, 0)); //r800zz
-    VRB_GL_CHECK(glActiveTexture(GL_TEXTURE0)); //r800zz
-  
-    VRB_GL_CHECK(glBindFramebuffer(
-        GL_FRAMEBUFFER, (GLuint)previousFramebuffer)); //r800zz
-    VRB_GL_CHECK(glViewport(
-        previousViewport[0],
-        previousViewport[1],
-        previousViewport[2],
-        previousViewport[3])); //r800zz
-  }
-//
-
   aLayer->Bind();
   VRB_GL_CHECK(glViewport(0, 0, aLayer->GetWidth(), aLayer->GetHeight()));
   VRB_GL_CHECK(glClearColor(0.0f, 0.0f, 0.0f, 0.0f));
@@ -820,12 +596,7 @@ VRBrowser::ProcessSegmentationFrame(
   VRB_GL_CHECK(glActiveTexture(GL_TEXTURE0));
   VRB_GL_CHECK(glBindTexture(GL_TEXTURE_EXTERNAL_OES, aTexture->GetHandle()));
   VRB_GL_CHECK(glUniform1i(m.uTexture0, 0));
-  VRB_GL_CHECK(glUniform1i(m.uAiMaskTexture, 1)); //r800zz
-#if defined(OCULUSVR)
-  VRB_GL_CHECK(glUniform1f(m.uFlipY, 1.0f)); //r800zz
-#else
-  VRB_GL_CHECK(glUniform1f(m.uFlipY, 0.0f)); //r800zz
-#endif
+  VRB_GL_CHECK(glUniform1f(m.uFlipY, DeviceUtils::IsMeta() ? 1.0f : 0.0f));
   VRB_GL_CHECK(glUniform1f(m.uFlatToEquirectEnabled, aFlatToEquirectEnabled ? 1.0f : 0.0f)); //r800zz
   const bool chromaKeyActive =
     greenChromaEnabled ||
@@ -852,19 +623,6 @@ VRBrowser::ProcessSegmentationFrame(
     m.uSkyBlueChromaEnabled,
     skyBlueChromaEnabled ? 1.0f : 0.0f)); //r800zz
 
-  const bool aiPassthroughActive =
-    aiPassthroughEnabled && m.aiMaskValid; //r800zz
-
-  VRB_GL_CHECK(glUniform1f(
-    m.uAiPassthroughEnabled,
-    aiPassthroughActive ? 1.0f : 0.0f)); //r800zz
-
-  if (aiPassthroughActive) { //r800zz
-    VRB_GL_CHECK(glActiveTexture(GL_TEXTURE1)); //r800zz
-    VRB_GL_CHECK(glBindTexture(GL_TEXTURE_2D, m.aiMaskTexture)); //r800zz
-    VRB_GL_CHECK(glActiveTexture(GL_TEXTURE0)); //r800zz
-  }
-
   VRB_GL_CHECK(glUniform3f(m.uAutoChromaKeyColor,
                            m.autoChromaKeyColor[0],
                            m.autoChromaKeyColor[1],
@@ -879,9 +637,6 @@ VRBrowser::ProcessSegmentationFrame(
   VRB_GL_CHECK(glDisableVertexAttribArray((GLuint)m.aPosition));
   VRB_GL_CHECK(glDisableVertexAttribArray((GLuint)m.aUV));
 
-  VRB_GL_CHECK(glActiveTexture(GL_TEXTURE1)); //r800zz
-  VRB_GL_CHECK(glBindTexture(GL_TEXTURE_2D, 0)); //r800zz
-  VRB_GL_CHECK(glActiveTexture(GL_TEXTURE0)); //r800zz
   VRB_GL_CHECK(glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0));
 
   if (depthEnabled) VRB_GL_CHECK(glEnable(GL_DEPTH_TEST));
@@ -896,7 +651,8 @@ VRBrowser::ProcessSegmentationFrame(
 void
 LayerBlitter::InitializeGL() {
   m.vertexShader = vrb::LoadShader(GL_VERTEX_SHADER, sVertexShader);
-  m.fragmentShader = vrb::LoadShader(GL_FRAGMENT_SHADER, sFragmentShader);
+  m.fragmentShader = vrb::LoadShader(GL_FRAGMENT_SHADER,
+      DeviceUtils::IsPico() ? sPicoFragmentShader : sMetaFragmentShader);
   if (m.vertexShader && m.fragmentShader) {
     m.program = vrb::CreateProgram(m.vertexShader, m.fragmentShader);
   }
@@ -911,8 +667,6 @@ LayerBlitter::InitializeGL() {
     m.uBlackChromaEnabled = vrb::GetUniformLocation(m.program, "u_blackChromaEnabled"); //r800zz
     m.uWhiteChromaEnabled = vrb::GetUniformLocation(m.program, "u_whiteChromaEnabled"); //r800zz
     m.uSkyBlueChromaEnabled = vrb::GetUniformLocation(m.program, "u_skyBlueChromaEnabled"); //r800zz
-    m.uAiMaskTexture = vrb::GetUniformLocation(m.program, "u_aiMaskTexture"); //r800zz
-    m.uAiPassthroughEnabled = vrb::GetUniformLocation(m.program, "u_aiPassthroughEnabled"); //r800zz
     m.uAutoChromaKeyColor = vrb::GetUniformLocation(m.program, "u_autoChromaKeyColor"); //r800zz
   }
 
@@ -965,44 +719,6 @@ LayerBlitter::InitializeGL() {
     VRB_GL_CHECK(glActiveTexture((GLenum)previousActiveTexture));
   }
 
-  // Create a separate framebuffer for AI segmentation input. //r800zz
-  GLint previousFramebuffer = 0; //r800zz
-  GLint previousTexture = 0; //r800zz
-  GLint previousActiveTexture = 0; //r800zz
-  
-  VRB_GL_CHECK(glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer)); //r800zz
-  VRB_GL_CHECK(glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActiveTexture)); //r800zz
-  VRB_GL_CHECK(glActiveTexture(GL_TEXTURE0)); //r800zz
-  VRB_GL_CHECK(glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture)); //r800zz
-  
-  VRB_GL_CHECK(glGenTextures(1, &m.aiSegmentationTexture)); //r800zz
-  VRB_GL_CHECK(glBindTexture(GL_TEXTURE_2D, m.aiSegmentationTexture)); //r800zz
-  VRB_GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)); //r800zz
-  VRB_GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)); //r800zz
-  VRB_GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)); //r800zz
-  VRB_GL_CHECK(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)); //r800zz
-  
-  VRB_GL_CHECK(glTexImage2D(
-      GL_TEXTURE_2D, 0, GL_RGBA,
-      kAiSegmentationSampleSize, kAiSegmentationSampleSize,
-      0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr)); //r800zz
-  
-  VRB_GL_CHECK(glGenFramebuffers(1, &m.aiSegmentationFramebuffer)); //r800zz
-  VRB_GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, m.aiSegmentationFramebuffer)); //r800zz
-  VRB_GL_CHECK(glFramebufferTexture2D(
-      GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-      GL_TEXTURE_2D, m.aiSegmentationTexture, 0)); //r800zz
-  
-  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { //r800zz
-    VRB_GL_CHECK(glDeleteFramebuffers(1, &m.aiSegmentationFramebuffer)); //r800zz
-    VRB_GL_CHECK(glDeleteTextures(1, &m.aiSegmentationTexture)); //r800zz
-    m.aiSegmentationFramebuffer = 0; //r800zz
-    m.aiSegmentationTexture = 0; //r800zz
-  } //r800zz
-  
-  VRB_GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)previousFramebuffer)); //r800zz
-  VRB_GL_CHECK(glBindTexture(GL_TEXTURE_2D, (GLuint)previousTexture)); //r800zz
-  VRB_GL_CHECK(glActiveTexture((GLenum)previousActiveTexture)); //r800zz
 }
 
 void

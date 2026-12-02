@@ -4,6 +4,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "Widget.h"
+#include "DeviceUtils.h"
 #include "LayerBlitter.h"
 #include "Cylinder.h"
 #include "Quad.h"
@@ -33,11 +34,9 @@
 namespace crow {
 
 static const float kFrameSize = 0.02f;
-#if defined(OCULUSVR) || defined(PFDMXR)
-static const float kBorder = 0.0f;
-#else
-static const float kBorder = kFrameSize * 0.15f;
-#endif
+static float GetBorderSize() {
+  return DeviceUtils::IsMeta() ? 0.0f : kFrameSize * 0.15f;
+}
 
 
 struct Widget::State {
@@ -638,7 +637,7 @@ Widget::SetBorderColor(const vrb::Color &aColor) {
     vrb::RenderContextPtr render = m.context.lock();
     vrb::CreationContextPtr create = render->GetRenderThreadCreationContext();
     m.bordersContainer = vrb::Toggle::Create(create);
-    m.borders = WidgetBorder::CreateFrame(create, *this, kFrameSize, kBorder);
+    m.borders = WidgetBorder::CreateFrame(create, *this, kFrameSize, GetBorderSize());
     for (const WidgetBorderPtr& border: m.borders) {
       m.bordersContainer->AddNode(border->GetTransformNode());
     }

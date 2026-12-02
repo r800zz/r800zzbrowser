@@ -4,6 +4,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "ExternalBlitter.h"
+#include "DeviceUtils.h"
 #include "EngineSurfaceTexture.h"
 #include "vrb/ConcreteClass.h"
 #include "vrb/private/ResourceGLState.h"
@@ -33,13 +34,6 @@ void main(void) {
     constexpr int kAutoChromaMinimumMatchingSamples = 4;
     constexpr int kAutoChromaStartHitCount = 2; //r800zz
     constexpr int kAutoChromaStopMissCount = 5; //r800zz
-
-// PICO external textures require explicit sRGB-to-linear conversion.
-#if defined(PICOXR)
-    constexpr GLfloat kApplyExternalTextureLinearConversion = 1.0f;
-#else
-    constexpr GLfloat kApplyExternalTextureLinearConversion = 0.0f;
-#endif
 
     const char* sAutoChromaFragmentShader = R"SHADER(
 #extension GL_OES_EGL_image_external : require
@@ -498,7 +492,7 @@ VRB_GL_CHECK(glUniform1f( m.uWhiteChromaEnabled, whiteChromaEnabled ? 1.0f : 0.0
                                m.autoChromaKeyColor[1],
                                m.autoChromaKeyColor[2]));
       VRB_GL_CHECK(glUniform1f(m.uApplyLinearConversion,
-                               kApplyExternalTextureLinearConversion));
+                               DeviceUtils::IsPico() ? 1.0f : 0.0f));
       VRB_GL_CHECK(glVertexAttribPointer((GLuint)m.aPosition, 3, GL_FLOAT,
                                          GL_FALSE, 0, sVerticies));
       VRB_GL_CHECK(glEnableVertexAttribArray((GLuint)m.aPosition));

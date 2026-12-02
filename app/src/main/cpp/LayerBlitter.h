@@ -12,8 +12,6 @@
 #include "vrb/ResourceGL.h"
 
 #include <memory>
-#include <vector> //r800zz
-#include <cstdint> //r800zz
 
 namespace crow {
 
@@ -29,7 +27,6 @@ public:
           int aChromaKeyMode, //r800zz
           bool aFlatToEquirectEnabled); //r800zz
 
-  void SetAiSegmentationMask(const std::vector<uint8_t>& aMask, int aWidth, int aHeight); //r800zz
 
 protected:
   struct State;

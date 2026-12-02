@@ -4,6 +4,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "BrowserWorld.h"
+#include "DeviceUtils.h"
 #include "Controller.h"
 #include "ControllerContainer.h"
 #include "FadeAnimation.h"
@@ -64,12 +65,8 @@
 #include <functional>
 #include <fstream>
 #include <unordered_map>
-#include <mutex> //r800zz
 #include <vector> //r800zz
 
-#if defined(OCULUSVR) && defined(STORE_BUILD)
-#include "OVR_Platform.h"
-#endif
 
 #define ASSERT_ON_RENDER_THREAD(X)                                          \
   if (m.context && !m.context->IsOnRenderThread()) {                        \
@@ -216,20 +213,11 @@ struct BrowserWorld::State {
   bool wasWebXRRendering = false;
   int chromaKeyMode = 1; //r800zz
   int chromaKeyWindowHandle = -1; //r800zz
-  std::vector<uint8_t> aiSegmentationMask; //r800zz
-  int aiSegmentationMaskWidth = 0; //r800zz
-  int aiSegmentationMaskHeight = 0; //r800zz
-  std::mutex aiSegmentationMaskMutex; //r800zz
   bool flatToEquirectEnabled = false; //r800zz
   double lastBatteryLevelUpdate = -1.0;
   bool reorientRequested = false;
   LockMode lockMode = LockMode::NO_LOCK;
   std::optional<vrb::Vector> lockModeLastPosition;
-#if HVR
-  bool wasButtonAppPressed = false;
-#elif defined(OCULUSVR) && defined(STORE_BUILD)
-  bool isApplicationEntitled = false;
-#endif
   TrackedKeyboardRendererPtr trackedKeyboardRenderer;
   float selectThreshold;
   std::optional<vrb::Quaternion> windowInitialOrientation;
@@ -287,14 +275,10 @@ struct BrowserWorld::State {
   float ComputeNormalizedZ(const Widget& aWidget) const;
   void SortWidgets();
   void UpdateWidgetCylinder(const WidgetPtr& aWidget, const float aDensity);
-  bool aiSegmentationMaskUpdated = false; //r800zz
 };
 
 void
 BrowserWorld::State::SimulateBack() {
-#if HVR
-    wasButtonAppPressed = true;
-#endif
     VRBrowser::HandleBack();
 }
 
@@ -941,12 +925,6 @@ BrowserWorld::GetRenderContext() {
   return m.context;
 }
 
-#if HVR
-bool
-BrowserWorld::WasButtonAppPressed() {
-  return m.wasButtonAppPressed;
-}
-#endif
 
 void
 BrowserWorld::RegisterDeviceDelegate(DeviceDelegatePtr aDelegate) {
@@ -1141,46 +1119,6 @@ BrowserWorld::IsGLInitialized() const {
   return m.glInitialized;
 }
 
-#if defined(OCULUSVR) && defined(STORE_BUILD)
-void
-BrowserWorld::ProcessOVRPlatformEvents() {
-  if (m.isApplicationEntitled)
-    return;
-
-  ovrMessageHandle message;
-  while ((message = ovr_PopMessage()) != nullptr) {
-    switch (ovr_Message_GetType(message)) {
-      case ovrMessage_PlatformInitializeAndroidAsynchronous: {
-          ovrPlatformInitializeHandle handle = ovr_Message_GetPlatformInitialize(message);
-          ovrPlatformInitializeResult result = ovr_PlatformInitialize_GetResult(handle);
-          if (result == ovrPlatformInitialize_Success) {
-            VRB_DEBUG("OVR Platform initialized");
-            // The platform is now fully initialized, so it is safe to run the entitlement
-            // check (Meta's entitlement best practices recommend issuing it from the init
-            // completion callback rather than eagerly right after requesting async init).
-            ovr_Entitlement_GetIsViewerEntitled();
-          } else {
-            VRB_ERROR("OVR Platform initialization failed: %s", ovrPlatformInitializeResult_ToString(result));
-            VRBrowser::HaltActivity(0);
-          }
-        }
-        break;
-      case ovrMessage_Entitlement_GetIsViewerEntitled: {
-          if (ovr_Message_IsError(message)) {
-            VRB_ERROR("User is NOT entitled");
-            VRBrowser::HaltActivity(0);
-          } else {
-            VRB_DEBUG("User is entitled");
-          }
-          m.isApplicationEntitled = true;
-        }
-        break;
-      default:
-        break;
-    }
-  }
-}
-#endif
 
 vrb::Matrix
 BrowserWorld::GetActiveControllerOrientation() const {
@@ -1243,12 +1181,7 @@ BrowserWorld::StartFrame() {
     }
   }
 
-#if defined(OCULUSVR)
-#if defined(STORE_BUILD)
-  ProcessOVRPlatformEvents();
-#endif
-  m.device->ProcessEvents();
-#endif
+  if (DeviceUtils::IsMeta()) m.device->ProcessEvents();
   m.context->Update();
   m.externalVR->PullBrowserState();
   m.externalVR->SetHapticState(m.controllers);
@@ -1407,17 +1340,6 @@ BrowserWorld::SetChromaKeyMode(int aMode, int aWindowHandle) { //r800zz
   m.chromaKeyWindowHandle = aWindowHandle; //r800zz
 } //r800zz
 
-void
-BrowserWorld::SetAiSegmentationMask(const std::vector<uint8_t>& aMask,
-                                    int aWidth,
-                                    int aHeight) { //r800zz
-  std::lock_guard<std::mutex> lock(m.aiSegmentationMaskMutex); //r800zz
-  m.aiSegmentationMask = aMask; //r800zz
-  m.aiSegmentationMaskWidth = aWidth; //r800zz
-  m.aiSegmentationMaskHeight = aHeight; //r800zz
-  m.aiSegmentationMaskUpdated = true; //r800zz
-}
-
 bool //r800zz
 BrowserWorld::IsChromaKeyEnabled() const { //r800zz
   return m.chromaKeyMode != 0; //r800zz
@@ -1520,14 +1442,10 @@ BrowserWorld::AddWidget(int32_t aHandle, const WidgetPlacementPtr& aPlacement) {
   const float aspect = (float)textureWidth / (float)textureHeight;
   const float worldHeight = worldWidth / aspect;
 
-#if defined(PICOXR) || defined(OCULUSVR) //r800zz
   // Keep the OpenXR composition layer, but let Chromium render into a
   // TextureSurface first so that we can apply chroma key before copying into
   // the layer swapchain.
   const VRLayerSurface::SurfaceType widgetSurfaceType = VRLayerSurface::SurfaceType::FBO;
-#else
-  const VRLayerSurface::SurfaceType widgetSurfaceType = VRLayerSurface::SurfaceType::AndroidSurface;
-#endif
 
   WidgetPtr widget;
   if (aPlacement->cylinder && m.cylinderDensity > 0) {
@@ -1984,28 +1902,6 @@ BrowserWorld::DrawWorld(device::Eye aEye) {
   // FBO composition layers are updated once per XR frame. The VR-video
   // source widget alone receives chroma-key processing.
   if (aEye == device::Eye::Left && m.layerBlitter) {
-//
-    if (m.chromaKeyMode == 6) { //r800zz
-      std::vector<uint8_t> aiMask; //r800zz
-      int aiMaskWidth = 0; //r800zz
-      int aiMaskHeight = 0; //r800zz
-    
-      {
-        std::lock_guard<std::mutex> lock(m.aiSegmentationMaskMutex); //r800zz
-        if (m.aiSegmentationMaskUpdated) { //r800zz
-          aiMask = m.aiSegmentationMask; //r800zz
-          aiMaskWidth = m.aiSegmentationMaskWidth; //r800zz
-          aiMaskHeight = m.aiSegmentationMaskHeight; //r800zz
-          m.aiSegmentationMaskUpdated = false; //r800zz
-        }
-      }
-    
-      if (!aiMask.empty()) { //r800zz
-        m.layerBlitter->SetAiSegmentationMask(
-            aiMask, aiMaskWidth, aiMaskHeight); //r800zz
-      }
-    }
-
     for (const WidgetPtr& widget : m.widgets) {
       const bool isVRVideoWidget = m.vrVideo && m.vrVideoWidget == widget; //r800zz
       const bool isChromaKeyWindow =
@@ -2250,18 +2146,8 @@ BrowserWorld::CreateSkyBox(const std::string& aBasePath, const std::string& aExt
     }
     return;
   }
-#if defined(OCULUSVR) || defined(PICOXR) || defined(PFDMXR)
   bool usesSRGB = false;
-#else
-  bool usesSRGB = false;
-#endif
 
-#if defined(OCULUSVR) || defined(PFDMXR)
-  // Meta Quest (after v69) does not support compressed textures for the cubemap.
-  //const std::string extension = aExtension.empty() ? ".png" : aExtension;
-#else
-  //const std::string extension = aExtension.empty() ? ".ktx" : aExtension;
-#endif
   const std::string extension = ".png";
   GLenum glFormat;
   if (usesSRGB)
@@ -2383,25 +2269,6 @@ JNI_METHOD(void, setChromaKeyModeNative)
   crow::BrowserWorld::Instance().SetChromaKeyMode(
       static_cast<int>(aMode),
       static_cast<int>(aWindowHandle)); //r800zz
-}
-
-JNI_METHOD(void, setAiSegmentationMaskNative)
-(JNIEnv* aEnv, jobject, jbyteArray aMask, jint aWidth, jint aHeight) { //r800zz
-  if (!aMask || aWidth <= 0 || aHeight <= 0) {
-    return;
-  }
-
-  const jsize length = aEnv->GetArrayLength(aMask);
-  std::vector<uint8_t> mask(length);
-
-  aEnv->GetByteArrayRegion(
-      aMask, 0, length,
-      reinterpret_cast<jbyte*>(mask.data()));
-
-  crow::BrowserWorld::Instance().SetAiSegmentationMask(
-      mask,
-      static_cast<int>(aWidth),
-      static_cast<int>(aHeight));
 }
 
 JNI_METHOD(void, setLockEnabledNative)

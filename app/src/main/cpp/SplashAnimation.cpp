@@ -4,6 +4,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "SplashAnimation.h"
+#include "DeviceUtils.h"
 #include "DeviceDelegate.h"
 #include "VRLayer.h"
 #include "VRLayerNode.h"
@@ -65,11 +66,8 @@ struct SplashAnimation::State {
     layer->Bind(GL_DRAW_FRAMEBUFFER);
     read->Bind(GL_READ_FRAMEBUFFER);
     VRB_GL_CHECK(glBlitFramebuffer(0, 0, aTexture->GetWidth(), aTexture->GetHeight(),
-#if PICOXR
-                                   0, aTexture->GetHeight(), aTexture->GetWidth(), 0,
-#else
-                                   0, 0, aTexture->GetWidth(), aTexture->GetHeight(),
-#endif
+                                   0, DeviceUtils::IsPico() ? aTexture->GetHeight() : 0,
+                                   aTexture->GetWidth(), DeviceUtils::IsPico() ? 0 : aTexture->GetHeight(),
                                    GL_COLOR_BUFFER_BIT, GL_LINEAR));
     layer->Unbind();
     read->Unbind();
@@ -83,9 +81,7 @@ SplashAnimation::Load(vrb::RenderContextPtr& aContext, const DeviceDelegatePtr& 
     return;
   }
   vrb::CreationContextPtr create = m.context.lock();
-#if OCULUSVR || PICOXR || PFDMXR
   VRB_GL_CHECK(glDisable(GL_FRAMEBUFFER_SRGB_EXT));
-#endif
   vrb::TextureGLPtr texture = create->LoadTexture("logo.png");
   texture->SetTextureParameter(GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   texture->SetTextureParameter(GL_TEXTURE_MIN_FILTER, GL_LINEAR);

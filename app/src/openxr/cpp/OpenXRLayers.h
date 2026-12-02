@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vrb/Forward.h"
+#include "DeviceUtils.h"
 #include "vrb/MacroUtils.h"
 #include "vrb/FBO.h"
 #include "vrb/Color.h"
@@ -185,14 +186,14 @@ protected:
     info.width = width;
     info.height = height;
     bool shouldZeroInitialize = aSurfaceType == VRLayerSurface::SurfaceType::AndroidSurface;
-#if defined(PICOXR)
-    // Circumvent a bug in the pico OpenXR runtime in versions below 5.4.0.
-    char buildId[128] = {0};
-    if (CompareSemanticVersionStrings(GetBuildIdString(buildId), "5.4.0")) {
-      // System version is < 5.4.0
-      shouldZeroInitialize = false;
+    if (DeviceUtils::IsPico()) {
+      // Circumvent a bug in the pico OpenXR runtime in versions below 5.4.0.
+      char buildId[128] = {0};
+      if (CompareSemanticVersionStrings(GetBuildIdString(buildId), "5.4.0")) {
+        // System version is < 5.4.0
+        shouldZeroInitialize = false;
+      }
     }
-#endif
     if (shouldZeroInitialize) {
       // These members must be zero
       // See https://www.khronos.org/registry/OpenXR/specs/1.0/man/html/xrCreateSwapchainAndroidSurfaceKHR.html#XR_KHR_android_surface_swapchain
@@ -235,15 +236,13 @@ protected:
   };
   XrBaseInStructure* mCompositionLayerColorScaleBias { OpenXRExtensions::IsExtensionSupported(XR_KHR_COMPOSITION_LAYER_COLOR_SCALE_BIAS_EXTENSION_NAME) ? (XrBaseInStructure*)&mCompositionLayerColorScaleBiasStruct : XR_NULL_HANDLE };
 
-#if OCULUSVR || PFDMXR \
   // Oculus OpenXR backend flips layers vertically.
   XrCompositionLayerImageLayoutFB mLayerImageLayoutStruct {
     .type = XR_TYPE_COMPOSITION_LAYER_IMAGE_LAYOUT_FB,
     .next = XR_NULL_HANDLE,
     .flags = XR_COMPOSITION_LAYER_IMAGE_LAYOUT_VERTICAL_FLIP_BIT_FB
   };
-  XrBaseInStructure* mLayerImageLayout { OpenXRExtensions::IsExtensionSupported(XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME) ? (XrBaseInStructure*)&mLayerImageLayoutStruct : XR_NULL_HANDLE };
-#endif
+  XrBaseInStructure* mLayerImageLayout { DeviceUtils::IsMeta() && OpenXRExtensions::IsExtensionSupported(XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME) ? (XrBaseInStructure*)&mLayerImageLayoutStruct : XR_NULL_HANDLE };
 };
 
 
@@ -269,14 +268,12 @@ public:
   virtual void
   Update(XrSpace aSpace, const XrPosef &aReorientPose, XrSwapchain aClearSwapChain) override {
     OpenXRLayerBase<T , U>::Update(aSpace, aReorientPose, aClearSwapChain);
-#if defined(OCULUSVR) || defined(PFDMXR)
     if (this->mLayerImageLayout != XR_NULL_HANDLE) {
       const uint numXRLayers = this->GetNumXRLayers();
       for (uint i = 0; i < numXRLayers; ++i) {
         this->PushNextXrStructureInChain((XrBaseInStructure&)this->xrLayers[i], (XrBaseInStructure&)*this->mLayerImageLayout);
       }
     }
-#endif
   }
 
   void Resize() {

@@ -7,7 +7,7 @@ import android.util.Log;
 import androidx.annotation.IntDef;
 
 import com.r800zz.r800zzbrowser.R;
-import com.r800zz.r800zzbrowser.BuildConfig;
+import java.util.Locale;
 
 public class DeviceType {
     // These values need to match those in Device.h
@@ -37,7 +37,8 @@ public class DeviceType {
     public static final int PfdmYVR2 = 22;
     public static final int PfdmMR = 23;
 
-    private static @Type int mType = Unknown;
+    private static final String DEVICE = (Build.MANUFACTURER + " " + Build.BRAND + " " + Build.MODEL).toLowerCase(Locale.ROOT);
+    private static volatile @Type int mType = Unknown;
     private static String mDeviceName = "Unknown Device";
 
     public static void setType(@Type int aType) {
@@ -111,60 +112,34 @@ public class DeviceType {
     }
 
     public static boolean isOculusBuild() {
-        return BuildConfig.FLAVOR_platform.toLowerCase().contains("oculusvr");
+        return mType == OculusQuest || mType == OculusQuest2 || mType == MetaQuestPro || mType == MetaQuest3
+                || (mType == Unknown && (DEVICE.contains("oculus") || DEVICE.contains("meta") || DEVICE.contains("quest")));
     }
 
     public static boolean isOculus6DOFBuild() {
-        return BuildConfig.FLAVOR_platform.equalsIgnoreCase("oculusvr") || BuildConfig.FLAVOR_platform.equalsIgnoreCase("oculusvrStore");
-    }
-
-    public static boolean isHVRBuild() {
-        return BuildConfig.FLAVOR_platform.toLowerCase().contains("hvr");
+        return isOculusBuild();
     }
 
     public static boolean isPicoXR() {
-        return BuildConfig.FLAVOR_platform.toLowerCase().contains("picoxr");
+        return mType == PicoNeo3 || mType == Pico4x || mType == Pico4U
+                || (mType == Unknown && (DEVICE.contains("pico") || DEVICE.contains("a8110") || DEVICE.contains("a9210")));
     }
 
-    public static boolean isLynx() {
-        return BuildConfig.FLAVOR_platform.toLowerCase().contains("lynx");
-    }
-
-    public static boolean isSnapdragonSpaces() {
-        return BuildConfig.FLAVOR_platform.toLowerCase().contains("spaces");
-    }
-    
-    public static boolean isPfdmXR() {
-        return BuildConfig.FLAVOR_platform.toLowerCase().contains("pfdmxr");
-    }
+    public static boolean isHVRBuild() { return false; }
+    public static boolean isLynx() { return false; }
+    public static boolean isSnapdragonSpaces() { return false; }
+    public static boolean isPfdmXR() { return false; }
 
     public static String getDeviceTypeId() {
-        String type = BuildConfig.FLAVOR_platform;
-        if (DeviceType.isOculusBuild()) {
-            type = "oculusvr";
-        } else if (DeviceType.isPicoXR()) {
-            type = "picoxr";
-        } else if (DeviceType.isLynx()) {
-            type = "lynx";
-        } else if (DeviceType.isSnapdragonSpaces()) {
-            type = "spaces";
-        } else if (DeviceType.isPfdmXR()) {
-            type = "pfdmxr";
-        }
-
-        return type;
+        if (isPicoXR()) return "picoxr";
+        if (isOculusBuild()) return "oculusvr";
+        return "openxr";
     }
 
-    // Identifiers for store-specific builds.
     public enum StoreType {NONE, META_STORE, MAINLAND_CHINA}
 
     public static StoreType getStoreType() {
-        if (BuildConfig.FLAVOR_store.toLowerCase().contains("metastore"))
-            return StoreType.META_STORE;
-        else if (BuildConfig.FLAVOR_store.toLowerCase().contains("mainlandchina"))
-            return StoreType.MAINLAND_CHINA;
-        else
-            return StoreType.NONE;
+        return StoreType.NONE;
     }
 
     public static String getDeviceName(Context aContext) {

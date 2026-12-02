@@ -2169,6 +2169,8 @@ the Select` button. When clicked it bookmarks all the previously selected tabs -
     <!-- This string is displayed inside the Hamburger menu at the right of the navigation bar. When clicked
          it opens the find in page option -->
     <string name="hamburger_menu_find_in_page">Find in Page</string>
+    <string name="hamburger_menu_allow_http_api">Allow HTTP API</string>
+    <string name="hamburger_menu_allow_http_api_error">Could not change the Allow HTTP API setting.</string>
 
     <!-- This string is displayed inside the Hamburger menu at the right of the navigation bar. When clicked
          it opens the addons panel -->
@@ -2184,7 +2186,6 @@ the Select` button. When clicked it bookmarks all the previously selected tabs -
     <string name="hamburger_menu_toggle_passthrough">Passthrough</string>
 
     <!-- r800zz start -->
-    <string name="hamburger_menu_toggle_ai_passthrough">AI Passthrough(PICO Test)</string>
     <string name="hamburger_menu_toggle_green_chroma_key">Chroma Key(Green)</string>
     <string name="hamburger_menu_toggle_black_chroma_key">Chroma Key(Black)</string>
     <string name="hamburger_menu_toggle_white_chroma_key">Chroma Key(White)</string>

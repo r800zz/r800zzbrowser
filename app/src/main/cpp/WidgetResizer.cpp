@@ -4,6 +4,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "WidgetResizer.h"
+#include "DeviceUtils.h"
 #include "WidgetPlacement.h"
 #include "Widget.h"
 #include "WidgetBorder.h"
@@ -37,11 +38,9 @@ typedef std::shared_ptr<ResizeBar> ResizeBarPtr;
 static const float kBarSize = 0.04f;
 // Additional padding, note that without padding bars and handles overlap the edge of the widget.
 static const float kPadding = 0.04f;
-#if defined(OCULUSVR) || defined(PFDMXR)
-  static const float kBorder = 0.0f;
-#else
-  static const float kBorder = kBarSize * 0.15f;
-#endif
+static float GetBorderSize() {
+  return DeviceUtils::IsMeta() ? 0.0f : kBarSize * 0.15f;
+}
 // Radius of resizing handles.
 static const float kHandleRadius = 0.04f;
 // Radius of the hover/click area for the handles is kHandleRadius * kTouchRatio.
@@ -83,7 +82,7 @@ struct ResizeBar {
     result->center = aCenter;
     result->scale = aScale;
     vrb::Vector size(kBarSize, kBarSize, 0.0f);
-    result->border = WidgetBorder::Create(aContext, size, kBorder, aBorderRect, aMode);
+    result->border = WidgetBorder::Create(aContext, size, GetBorderSize(), aBorderRect, aMode);
     result->resizeState = ResizeState::Default;
     result->UpdateMaterial();
     return result;
@@ -199,12 +198,12 @@ struct ResizeHandle {
     geometry->AddFace(indices, indices, normalIndices);
 
 
-    if (kBorder > 0.0f) {
+    if (GetBorderSize() > 0.0f) {
       int lastCircleIndex = array->GetVertexCount();
       int borderIndex = array->GetVertexCount() + 1;
       for (int i = 0; i < kSides; ++i) {
         const double angle = delta * i;
-        const float r = kHandleRadius + kBorder;
+        const float r = kHandleRadius + GetBorderSize();
         array->AppendVertex(vrb::Vector(r * (float)cos(angle), r * (float)sin(angle), 0.0f));
         array->AppendColor(border);
         if (i > 0) {
@@ -297,8 +296,8 @@ struct WidgetResizer::State {
 
     vrb::Vector horizontalSize(0.0f, 0.5f, 0.0f);
     vrb::Vector verticalSize(0.5f, 0.0f, 0.0f);
-    device::EyeRect horizontalBorder(0.0f, kBorder, 0.0f, kBorder);
-    device::EyeRect verticalBorder(kBorder, 0.0f, kBorder, 0.0f);
+    device::EyeRect horizontalBorder(0.0f, GetBorderSize(), 0.0f, GetBorderSize());
+    device::EyeRect verticalBorder(GetBorderSize(), 0.0f, GetBorderSize(), 0.0f);
     WidgetBorder::Mode mode = widget->GetCylinder() ? WidgetBorder::Mode::Cylinder : WidgetBorder::Mode::Quad;
     ResizeBarPtr leftTop = CreateResizeBar(vrb::Vector(0.0f, 0.75f, 0.0f), horizontalSize, verticalBorder, WidgetBorder::Mode::Quad);
     ResizeBarPtr leftBottom = CreateResizeBar(vrb::Vector(0.0f, 0.25f, 0.0f), horizontalSize, verticalBorder, WidgetBorder::Mode::Quad);
@@ -309,8 +308,8 @@ struct WidgetResizer::State {
     //ResizeBarPtr bottomLeft = CreateResizeBar(vrb::Vector(0.25f, 0.0f, 0.0f), verticalSize, mode);
     //ResizeBarPtr bottomRight = CreateResizeBar(vrb::Vector(0.75f, 0.0f, 0.0f), verticalSize, mode);
     ResizeBarPtr bottom = CreateResizeBar(vrb::Vector(0.5f, 0.0f, 0.0f), vrb::Vector(1.0f, 0.0f, 0.0f), horizontalBorder, mode);
-    //ResizeBarPtr bottomLeftCorner = CreateResizeBar(vrb::Vector(0.0f, 0.0f, 0.0f), vrb::Vector(0.0f, 0.0f, 0.0f), device::EyeRect(kBorder, kBorder, 0.0f, 0.0f), ResizeBar::Mode::Quad);
-    //ResizeBarPtr bottomRightCorner = CreateResizeBar(vrb::Vector(1.0f, 0.0f, 0.0f), vrb::Vector(0.0f, 0.0f, 0.0f), device::EyeRect(.0f, 0.0f, kBorder, kBorder), ResizeBar::Mode::Quad);
+    //ResizeBarPtr bottomLeftCorner = CreateResizeBar(vrb::Vector(0.0f, 0.0f, 0.0f), vrb::Vector(0.0f, 0.0f, 0.0f), device::EyeRect(GetBorderSize(), GetBorderSize(), 0.0f, 0.0f), ResizeBar::Mode::Quad);
+    //ResizeBarPtr bottomRightCorner = CreateResizeBar(vrb::Vector(1.0f, 0.0f, 0.0f), vrb::Vector(0.0f, 0.0f, 0.0f), device::EyeRect(.0f, 0.0f, GetBorderSize(), GetBorderSize()), ResizeBar::Mode::Quad);
 
     CreateResizeHandle(vrb::Vector(0.0f, 1.0f, 0.0f), ResizeHandle::ResizeMode::Both, {leftTop, topLeft});
     CreateResizeHandle(vrb::Vector(1.0f, 1.0f, 0.0f), ResizeHandle::ResizeMode::Both, {rightTop, topRight});

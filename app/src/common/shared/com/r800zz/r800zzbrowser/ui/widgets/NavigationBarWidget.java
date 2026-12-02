@@ -1438,12 +1438,6 @@ if (mShowProjectionMenuAfterFullscreen && mProjectionMenu != null) { //r800zz
             } //r800zz
 
             @Override //r800zz
-            public void onAiPassthrough() { //r800zz
-              mWidgetManager.toggleAiPassthrough(); //r800zz
-              //hideMenu(); //r800zz
-            } //r800zz
-
-            @Override //r800zz
             public void onAutoColorChromaKey() { //r800zz
               mWidgetManager.toggleAutoColorChromaKey(); //r800zz
               //hideMenu(); //r800zz
@@ -1589,7 +1583,7 @@ if (mShowProjectionMenuAfterFullscreen && mProjectionMenu != null) { //r800zz
             }
         });
         boolean isSendTabEnabled = false;
-        if (!BuildConfig.FLAVOR_backend.equals("chromium") &&
+        if (!BuildConfig.FLAVOR.equals("chromium") &&
                 (URLUtil.isHttpUrl(mAttachedWindow.getSession().getCurrentUri()) ||
                 URLUtil.isHttpsUrl(mAttachedWindow.getSession().getCurrentUri()))) {
             isSendTabEnabled = true;

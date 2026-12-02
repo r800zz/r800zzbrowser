@@ -129,28 +129,6 @@ import kotlinx.coroutines.CoroutineScope;
 import android.database.Cursor; //r800zz
 import android.provider.OpenableColumns; //r800zz
 
-/*
-import com.google.mlkit.vision.segmentation.Segmenter; //r800zz
-import com.google.mlkit.vision.segmentation.Segmentation; //r800zz
-import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions; //r800zz
-import com.google.mlkit.vision.common.InputImage; //r800zz
-*/
-import android.graphics.Bitmap; //r800zz
-import java.io.ByteArrayOutputStream; //r800zz MODNet
-import ai.onnxruntime.OrtEnvironment; //r800zz MODNet
-import ai.onnxruntime.OrtSession; //r800zz MODNet
-import ai.onnxruntime.OnnxTensor; //r800zz MODNet
-import ai.onnxruntime.OrtLoggingLevel; //r800zz MODNet QNN debug
-import ai.onnxruntime.OrtEpDevice; //r800zz
-import java.nio.ByteBuffer; //r800zz MODNet
-import java.nio.ByteOrder; //r800zz MODNet
-import java.nio.FloatBuffer; //r800zz MODNet
-import java.util.Collections; //r800zz MODNet
-import java.util.concurrent.ExecutorService; //r800zz MODNet
-import java.util.concurrent.Executors; //r800zz MODNet
-import java.util.HashMap; //r800zz MODNet QNN
-import android.system.Os; //r800zz MODNet QNN HTP
-import java.io.IOException; //r800zz MODNet QNN HTP
 
 public class VRBrowserActivity extends PlatformActivity implements WidgetManagerDelegate,
         ComponentCallbacks2, LifecycleOwner, ViewModelStoreOwner, SharedPreferences.OnSharedPreferenceChangeListener, PlatformActivityPlugin.PlatformActivityPluginListener {
@@ -161,20 +139,8 @@ private static final int CHROMA_KEY_AUTO = 2; //r800zz
 private static final int CHROMA_KEY_BLACK = 3; //r800zz
 private static final int CHROMA_KEY_WHITE = 4; //r800zz
 private static final int CHROMA_KEY_SKY_BLUE = 5; //r800zz
-private static final int AI_PASSTHROUGH = 6; //r800zz
 
 private int mChromaKeyMode = CHROMA_KEY_GREEN; //r800zz
-//private Segmenter mSelfieSegmenter; //r800zz goole.milkit
-private boolean mSegmentationBusy = false; //r800zz
-/* temporal mask retention
-private byte[] mPreviousSegmentationMask; //r800zz
-private int mPreviousSegmentationMaskWidth = 0; //r800zz
-private int mPreviousSegmentationMaskHeight = 0; //r800zz
-*/
-private OrtEnvironment mOrtEnvironment; //r800zz MODNet
-private OrtSession mModnetSession; //r800zz MODNet
-private final ExecutorService mModnetExecutor = Executors.newSingleThreadExecutor(); //r800zz MODNet
-private volatile boolean mModnetBusy = false; //r800zz MODNet
 
     public static final String CUSTOM_URI_SCHEME = "r800zzbrowser";
     public static final String CUSTOM_URI_HOST = "com.r800zz.r800zzbrowser";
@@ -386,7 +352,7 @@ private volatile boolean mModnetBusy = false; //r800zz MODNet
         mPermissionDelegate = new PermissionDelegate(this, this);
 
         mAudioEngine = new AudioEngine(this,
-                BuildConfig.USE_SOUNDPOOL
+                !DeviceType.isOculusBuild()
                         ? new AndroidMediaPlayerSoundPool(getBaseContext())
                         : new AndroidMediaPlayer(getBaseContext()));
         mAudioEngine.setEnabled(SettingsStore.getInstance(this).isAudioEnabled());
@@ -440,11 +406,6 @@ private volatile boolean mModnetBusy = false; //r800zz MODNet
 
         getLifecycleRegistry().setCurrentState(Lifecycle.State.CREATED);
 
-        //SelfieSegmenterOptions options = new SelfieSegmenterOptions.Builder() .setDetectorMode(SelfieSegmenterOptions.STREAM_MODE) .build(); //r800zz
-
-        //mSelfieSegmenter = Segmentation.getClient(options); //r800zz
-        //Log.e("R800ZZ_AI", "Selfie Segmenter created: " + mSelfieSegmenter); //r800zz
-        initializeModnet(); //r800zz MODNet
     }
 
     // Called from onCreate when getApplication() is not a VRBrowserApplication. That happens when Android
@@ -663,7 +624,7 @@ private volatile boolean mModnetBusy = false; //r800zz MODNet
 
     private void showWhatsNewDialogIfNeeded() {
         if (SettingsStore.getInstance(this).isWhatsNewDisplayed() || mWindows.getFocusedWindow().isKioskMode()
-            || BuildConfig.FLAVOR_backend.equals("chromium")) {
+            || BuildConfig.FLAVOR.equals("chromium")) {
             return;
         }
 
@@ -2097,7 +2058,7 @@ private volatile boolean mModnetBusy = false; //r800zz MODNet
     }
     @Override
     public boolean isPassthroughSupported() {
-        return DeviceType.isOculusBuild() || DeviceType.isLynx() || DeviceType.isSnapdragonSpaces() || DeviceType.isPicoXR();
+        return DeviceType.isOculusBuild() || DeviceType.isPicoXR();
     }
 
     @Override //r800zz
@@ -2152,19 +2113,6 @@ private volatile boolean mModnetBusy = false; //r800zz MODNet
         queueRunnable(() -> setChromaKeyModeNative(mode, windowHandle)); //r800zz
     } //r800zz
 
-    @Override //r800zz
-    public void toggleAiPassthrough() { //r800zz
-        if (mChromaKeyMode == AI_PASSTHROUGH) { //r800zz
-            mChromaKeyMode = CHROMA_KEY_OFF; //r800zz
-        } else { //r800zz
-            mChromaKeyMode = AI_PASSTHROUGH; //r800zz
-        } //r800zz
-    
-        final int mode = mChromaKeyMode; //r800zz
-        final int windowHandle = mWindows.getFocusedWindow().getHandle(); //r800zz
-        queueRunnable(() -> setChromaKeyModeNative(mode, windowHandle)); //r800zz
-    } //r800zz
-    
     @Override //r800zz
     public void toggleAutoColorChromaKey() { //r800zz
         if (mChromaKeyMode == CHROMA_KEY_AUTO) { //r800zz
@@ -2428,7 +2376,6 @@ private volatile boolean mModnetBusy = false; //r800zz MODNet
         callback.onCompositionLayersSupport(supportsCompositionLayers());
     }
 
-    private native void setAiSegmentationMaskNative(byte[] mask, int width, int height); //r800zz
     private native void setChromaKeyModeNative(int mode, int windowHandle); //r800zz
     private native void addWidgetNative(int aHandle, WidgetPlacement aPlacement);
     private native void updateWidgetNative(int aHandle, WidgetPlacement aPlacement);
@@ -2594,86 +2541,6 @@ private volatile boolean mModnetBusy = false; //r800zz MODNet
         return null; //r800zz
     } //r800zz
 
-    private void prepareQnnHtp() throws Exception { //r800zz MODNet QNN HTP
-        File qnnDir = new File(getFilesDir(), "qnn"); //r800zz
-        if (!qnnDir.exists() && !qnnDir.mkdirs()) { //r800zz
-            throw new IOException("Failed to create QNN HTP directory"); //r800zz
-        } //r800zz
-    
-        File skelFile = new File(qnnDir, "libQnnHtpV73Skel.so"); //r800zz
-    
-        try (InputStream in = getAssets().open("qnn/libQnnHtpV73Skel.so"); //r800zz
-             OutputStream out = new FileOutputStream(skelFile)) { //r800zz
-            byte[] buffer = new byte[8192]; //r800zz
-            int length; //r800zz
-            while ((length = in.read(buffer)) != -1) { //r800zz
-                out.write(buffer, 0, length); //r800zz
-            } //r800zz
-        } //r800zz
-    
-        String adspPath = qnnDir.getAbsolutePath(); //r800zz
-        String oldAdspPath = Os.getenv("ADSP_LIBRARY_PATH"); //r800zz
-        if (oldAdspPath != null && !oldAdspPath.isEmpty()) { //r800zz
-            adspPath += ";" + oldAdspPath; //r800zz
-        } //r800zz
-        Os.setenv("ADSP_LIBRARY_PATH", adspPath, true); //r800zz
-    } //r800zz
-
-    private void initializeModnet() { //r800zz MODNet
-        try {
-            mOrtEnvironment = OrtEnvironment.getEnvironment();
-Log.e("R800ZZ_MODNET", "ORT version: " + mOrtEnvironment.getVersion()); //r800zz MODNet
-Log.e("R800ZZ_MODNET", "Available providers: " + OrtEnvironment.getAvailableProviders()); //r800zz MODNet QNN
-    
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-    
-            try (InputStream input = getAssets().open("modnet/modnet_webcam_256x256.onnx")) {
-
-
-                byte[] buffer = new byte[8192];
-                int length;
-    
-                while ((length = input.read(buffer)) != -1) {
-                    output.write(buffer, 0, length);
-                }
-            }
-    
-            byte[] modelBytes = output.toByteArray();
-    
-            OrtSession.SessionOptions sessionOptions = new OrtSession.SessionOptions();
-
-//sessionOptions.setSessionLogLevel( OrtLoggingLevel.ORT_LOGGING_LEVEL_VERBOSE); //r800zz MODNet QNN debug
-//sessionOptions.setSessionLogVerbosityLevel(4); //r800zz MODNet QNN debug
-
-            Map<String, String> qnnOptions = new HashMap<>(); //r800zz MODNet QNN
-              qnnOptions.put("backend_path", "libQnnGpu.so"); //r800zz MODNet QNN
-//qnnOptions.put("log_severity_level", "0"); //r800zz MODNet QNN GPU
-              sessionOptions.addQnn(qnnOptions); //r800zz MODNet QNN
-              sessionOptions.addConfigEntry("session.disable_cpu_ep_fallback", "1"); //r800zz MODNet QNN debug
-
-            mModnetSession =
-                    mOrtEnvironment.createSession(modelBytes, sessionOptions);
-//
-for (Map.Entry<String, ai.onnxruntime.NodeInfo> entry :
-        mModnetSession.getInputInfo().entrySet()) { //r800zz MODNet
-    Log.e("R800ZZ_MODNET",
-            "Input: " + entry.getKey() + " " + entry.getValue()); //r800zz
-}
-
-for (Map.Entry<String, ai.onnxruntime.NodeInfo> entry :
-        mModnetSession.getOutputInfo().entrySet()) { //r800zz MODNet
-    Log.e("R800ZZ_MODNET",
-            "Output: " + entry.getKey() + " " + entry.getValue()); //r800zz
-}
-//
-    
-            Log.e("R800ZZ_MODNET", "MODNet session created"); //r800zz
-        } catch (Exception e) {
-            Log.e("R800ZZ_MODNET", "MODNet initialization failed", e); //r800zz
-        }
-    }
-
-    //no need "@Override"
     public void requestR800zzExit() { //r800zz
       showAppExitDialog(); //r800zz
     } //r800zz
@@ -2782,100 +2649,5 @@ for (Map.Entry<String, ai.onnxruntime.NodeInfo> entry :
         }
     }
 
-    public void processModnetFrame(byte[] pixels, int width, int height) { //r800zz MODNet
-        if (mModnetSession == null || mOrtEnvironment == null || mModnetBusy) {
-            return;
-        }
-//Log.e("R800ZZ_MODNET", "Providers during inference: " + OrtEnvironment.getAvailableProviders()); //r800zz MODNet QNN
-    
-        if (width <= 0 || height <= 0 ||
-                width % 32 != 0 || height % 32 != 0) {
-            Log.e("R800ZZ_MODNET",
-                    "Invalid MODNet input size: " + width + "x" + height);
-            return;
-        }
-    
-        mModnetBusy = true;
-    
-        mModnetExecutor.execute(() -> {
-            try {
-                int planeSize = width * height;
-    
-                ByteBuffer byteBuffer =
-                        ByteBuffer.allocateDirect(
-                                planeSize * 3 * Float.BYTES)
-                                .order(ByteOrder.nativeOrder());
-    
-                FloatBuffer inputBuffer = byteBuffer.asFloatBuffer();
-    
-                for (int i = 0, p = 0; i < planeSize; i++, p += 4) {
-                    float r = ((pixels[p] & 0xFF) / 127.5f) - 1.0f;
-                    float g = ((pixels[p + 1] & 0xFF) / 127.5f) - 1.0f;
-                    float b = ((pixels[p + 2] & 0xFF) / 127.5f) - 1.0f;
-    
-                    inputBuffer.put(i, r);
-                    inputBuffer.put(planeSize + i, g);
-                    inputBuffer.put(planeSize * 2 + i, b);
-                }
-    
-                inputBuffer.position(0);
-    
-                long[] shape = {
-                        1,
-                        3,
-                        height,
-                        width
-                };
-
-//long modnetStart = System.currentTimeMillis(); //r800zz MODNet
-                try (OnnxTensor inputTensor =
-                             OnnxTensor.createTensor(
-                                     mOrtEnvironment,
-                                     inputBuffer,
-                                     shape);
-                     OrtSession.Result result =
-                             mModnetSession.run(
-                                     Collections.singletonMap(
-                                             "input",
-                                             inputTensor))) {
-//Log.e("R800ZZ_MODNET", "Inference time: " + (System.currentTimeMillis() - modnetStart) + " ms"); //r800zz MODNet
-    
-                    OnnxTensor outputTensor =
-                            (OnnxTensor) result.get(0);
-    
-                    FloatBuffer matte =
-                            outputTensor.getFloatBuffer();
-    
-                    if (matte == null || matte.remaining() < planeSize) {
-                        throw new IllegalStateException(
-                                "Invalid MODNet output");
-                    }
-    
-                    byte[] byteMask = new byte[planeSize];
-    
-                    for (int i = 0; i < planeSize; i++) {
-                        float value = matte.get();
-    
-                        byteMask[i] =
-                                (byte) (value >= 0.5f ? 255 : 0); //r800zz MODNet
-                    }
-    
-                    mHandler.post(() -> {
-                        setAiSegmentationMaskNative(
-                                byteMask,
-                                width,
-                                height); //r800zz MODNet
-    
-                        mModnetBusy = false;
-                    });
-                }
-    
-            } catch (Exception e) {
-                Log.e("R800ZZ_MODNET",
-                        "MODNet inference failed", e); //r800zz MODNet
-                mModnetBusy = false;
-            }
-        });
-    }
 
 }

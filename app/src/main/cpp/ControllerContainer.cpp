@@ -216,8 +216,7 @@ void ControllerContainer::SetHandJointLocations(const int32_t aControllerIndex, 
     // and exit app respectively.
     // Note that Quest's runtime already shows the hamburger menu button when left
     // hand is facing head and the system menu for the right hand gesture.
-#if !defined(OCULUSVR)
-    if (controller.handActionButtonToggle == nullptr) {
+    if (DeviceUtils::IsPico() && controller.handActionButtonToggle == nullptr) {
         CreationContextPtr create = m.context.lock();
 
         TextureGLPtr texture = create->LoadTexture(controller.leftHanded ? "menu.png" : "exit.png") ;
@@ -239,7 +238,6 @@ void ControllerContainer::SetHandJointLocations(const int32_t aControllerIndex, 
         controller.handActionButtonToggle->ToggleAll(false);
         m.root->AddNode(controller.handActionButtonToggle);
     }
-#endif
 }
 
 void ControllerContainer::SetMode(const int32_t aControllerIndex, ControllerMode aMode)

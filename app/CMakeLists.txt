@@ -52,125 +52,30 @@ add_library( # Sets the name of the library.
              src/main/cpp/WidgetResizer.cpp
            )
 
-if(NOAPI)
-target_sources(
-    native-lib
-    PUBLIC
-    ${CMAKE_SOURCE_DIR}/src/noapi/cpp/native-lib.cpp
-    ${CMAKE_SOURCE_DIR}/src/noapi/cpp/DeviceDelegateNoAPI.cpp
-    )
-elseif(VISIONGLASS)
-target_sources(
-        native-lib
-        PUBLIC
-        ${CMAKE_SOURCE_DIR}/src/visionglass/cpp/native-lib.cpp
-        ${CMAKE_SOURCE_DIR}/src/visionglass/cpp/DeviceDelegateVisionGlass.cpp
+target_sources(native-lib PRIVATE
+    src/main/cpp/native-lib.cpp
+    src/main/cpp/BrowserEGLContext.cpp
+    src/openxr/cpp/DeviceDelegateOpenXR.cpp
+    src/openxr/cpp/OpenXRSwapChain.cpp
+    src/openxr/cpp/OpenXRLayers.cpp
+    src/openxr/cpp/OpenXRGestureManager.cpp
+    src/openxr/cpp/OpenXRInput.cpp
+    src/openxr/cpp/OpenXRInputSource.cpp
+    src/openxr/cpp/OpenXRActionSet.cpp
+    src/openxr/cpp/OpenXRExtensions.cpp
+    src/openxr/cpp/OpenXRPassthroughStrategy.cpp
 )
-elseif(HVR)
-    target_sources(
-            native-lib
-            PUBLIC
-            ${CMAKE_SOURCE_DIR}/src/hvr/cpp/native-lib.cpp
-            ${CMAKE_SOURCE_DIR}/src/main/cpp/BrowserEGLContext.cpp
-    )
-elseif(AOSP)
-target_sources(
-        native-lib
-        PUBLIC
-        ${CMAKE_SOURCE_DIR}/src/main/cpp/native-lib.cpp
-        ${CMAKE_SOURCE_DIR}/src/main/cpp/BrowserEGLContext.cpp
-)
-find_package(game-activity REQUIRED CONFIG)
-target_link_libraries(native-lib PRIVATE game-activity::game-activity_static)
-set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u Java_com_google_androidgamesdk_GameActivity_initializeNativeCode")
-else()
-target_sources(
-    native-lib
-    PUBLIC
-    ${CMAKE_SOURCE_DIR}/src/main/cpp/native-lib.cpp
-    ${CMAKE_SOURCE_DIR}/src/main/cpp/BrowserEGLContext.cpp
-    )
+target_include_directories(native-lib PRIVATE src/openxr/cpp)
+target_compile_definitions(native-lib PRIVATE OPENXR XR_USE_PLATFORM_ANDROID XR_USE_GRAPHICS_API_OPENGL_ES)
 
+find_package(OpenXR REQUIRED CONFIG)
 include(AndroidNdkModules)
 android_ndk_import_module_native_app_glue()
-target_link_libraries(native-lib PRIVATE native_app_glue)
-set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u ANativeActivity_onCreate")
-endif()
+target_link_libraries(native-lib PRIVATE OpenXR::openxr_loader native_app_glue)
+target_link_options(native-lib PRIVATE "-Wl,-u,ANativeActivity_onCreate")
 
-if(OPENXR)
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DXR_USE_PLATFORM_ANDROID -DXR_USE_GRAPHICS_API_OPENGL_ES")
-    find_package(OpenXR REQUIRED CONFIG)
-    target_link_libraries(native-lib PRIVATE OpenXR::headers)
-    include_directories(${CMAKE_SOURCE_DIR}/../app/src/openxr/cpp)
-    if (HVR)
-        add_custom_command(TARGET native-lib POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy
-                ${CMAKE_SOURCE_DIR}/../third_party/hvr/${ANDROID_ABI}/libxr_loader.so
-                ${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/libxr_loader.so
-                )
-    elseif (PICOXR)
-        add_custom_command(TARGET native-lib POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy
-            ${CMAKE_SOURCE_DIR}/../third_party/picoxr/libs/android.${ANDROID_ABI}/libopenxr_loader.so
-            ${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/libopenxr_loader.so
-        )
-    else ()
-        target_link_libraries(native-lib PRIVATE OpenXR::openxr_loader)
-    endif ()
-    target_sources(
-            native-lib
-            PUBLIC
-            ${CMAKE_SOURCE_DIR}/src/openxr/cpp/DeviceDelegateOpenXR.cpp
-            ${CMAKE_SOURCE_DIR}/src/openxr/cpp/OpenXRSwapChain.cpp
-            ${CMAKE_SOURCE_DIR}/src/openxr/cpp/OpenXRLayers.cpp
-            ${CMAKE_SOURCE_DIR}/src/openxr/cpp/OpenXRGestureManager.cpp
-            ${CMAKE_SOURCE_DIR}/src/openxr/cpp/OpenXRInput.cpp
-            ${CMAKE_SOURCE_DIR}/src/openxr/cpp/OpenXRInputSource.cpp
-            ${CMAKE_SOURCE_DIR}/src/openxr/cpp/OpenXRActionSet.cpp
-            ${CMAKE_SOURCE_DIR}/src/openxr/cpp/OpenXRExtensions.cpp
-            ${CMAKE_SOURCE_DIR}/src/openxr/cpp/OpenXRPassthroughStrategy.cpp
-    )
-endif()
-
-if(OCULUSVR)
-include_directories(${CMAKE_SOURCE_DIR}/../third_party/OVRPlatformSDK/Include)
-add_custom_command(TARGET native-lib POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-        ${CMAKE_SOURCE_DIR}/../third_party/OVRPlatformSDK/Android/libs/${ANDROID_ABI}/libovrplatformloader.so
-        ${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/libovrplatformloader.so
-        )
-endif()
-
-# Searches for a specified prebuilt library and stores the path as a
-# variable. Because CMake includes system libraries in the search path by
-# default, you only need to specify the name of the public NDK library
-# you want to add. CMake verifies that the library exists before
-# completing its build.
-
-find_library( # Sets the name of the path variable.
-              log-lib
-              log )
-
-find_library( # Sets the name of the path variable.
-              android-lib
-              android )
-
-add_library(ovrplatform-lib SHARED IMPORTED)
-set_target_properties(ovrplatform-lib PROPERTIES IMPORTED_LOCATION
-                      ${CMAKE_SOURCE_DIR}/../third_party/OVRPlatformSDK/Android/libs/${ANDROID_ABI}/libovrplatformloader.so )
-
-add_library(hvr-lib SHARED IMPORTED)
-set_target_properties(hvr-lib PROPERTIES IMPORTED_LOCATION
-        ${CMAKE_SOURCE_DIR}/../third_party/hvr/${ANDROID_ABI}/libxr_loader.so)
-
-add_library(picoxr-lib SHARED IMPORTED)
-set_target_properties(picoxr-lib PROPERTIES IMPORTED_LOCATION
-        ${CMAKE_SOURCE_DIR}/../third_party/picoxr/libs/android.${ANDROID_ABI}/libopenxr_loader.so)
-
-if(SPACES)
-    find_package(loader REQUIRED CONFIG)
-    target_link_libraries(native-lib PRIVATE loader::openxr_loader)
-endif ()
+find_library(log-lib log)
+find_library(android-lib android)
 
 # Add dependency on tinygltf library, which is used to load hand models
 # from .glb assets. Since it is only a single C++ source and header,
@@ -182,7 +87,11 @@ include_directories(
     ${CMAKE_SOURCE_DIR}/../app/src/main/cpp/tinygltf)
 
 # Add dependency on KTX-Software
+# The browser uploads KTX textures through OpenGL and uses the bundled format tables.
+set(KTX_FEATURE_VK_UPLOAD OFF)
+set(CMAKE_DISABLE_FIND_PACKAGE_Vulkan TRUE)
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/main/cpp/KTX-Software)
+unset(CMAKE_DISABLE_FIND_PACKAGE_Vulkan)
 target_link_options(ktx PRIVATE "-Wl,-z,max-page-size=16384")
 target_link_options(ktx_read PRIVATE "-Wl,-z,max-page-size=16384")
 target_link_libraries(native-lib PRIVATE ktx_read)
@@ -195,10 +104,6 @@ target_include_directories(native-lib PRIVATE ${CMAKE_SOURCE_DIR}/src/main/cpp/K
 target_link_libraries( # Specifies the target library.
                        native-lib PRIVATE
                        vrb
-
-                       # Link VR_SDK_LIB exported from gradle flavors
-                       ${VR_SDK_LIB}
-                       ${VR_SDK_EXTRA_LIB}
 
                        # Links the target library to the log library
                        # included in the NDK.

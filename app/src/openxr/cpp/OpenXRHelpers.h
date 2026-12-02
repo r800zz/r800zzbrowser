@@ -14,11 +14,7 @@
 
 namespace crow {
 
-#if defined(HVR)
-  const vrb::Vector kAverageHeight(0.0f, 1.6f, 0.0f);
-#else
   const vrb::Vector kAverageHeight(0.0f, 1.7f, 0.0f);
-#endif
 
 // Hand tracking was thoroughly updated on Pico version 5.7.1
 static const std::string kPicoVersionHandTrackingUpdate = "5.7.1";
@@ -110,13 +106,6 @@ typedef std::array<XrHandJointLocationEXT, XR_HAND_JOINT_COUNT_EXT> HandJointsAr
 inline bool IsHandJointPositionValid(const enum XrHandJointEXT aJoint, const HandJointsArray& handJoints) {
     if (aJoint >= handJoints.size())
         return false;
-#if SPACES
-    // A bug in spaces leaves the locationFlags always empty. The best we can do is to check that
-    // all positions are not 0.0 (which is what the runtime returns when they aren't tracked).
-    // https://gitlab.freedesktop.org/monado/monado/-/issues/264
-    auto pose = handJoints[aJoint].pose;
-    return pose.position.x != 0.0 && pose.position.y != 0.0 && pose.position.z != 0.0;
-#endif
     return (handJoints[aJoint].locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0;
 }
 

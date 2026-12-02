@@ -4,6 +4,11 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "DeviceUtils.h"
+
+#include <algorithm>
+#include <cctype>
+#include <string>
+#include <sys/system_properties.h>
 #include "vrb/Matrix.h"
 #include "vrb/Quaternion.h"
 #include "vrb/Transform.h"
@@ -12,7 +17,53 @@
 
 namespace crow {
 
-std::unordered_map<std::string, device::DeviceType> DeviceUtils::deviceNamesMap;
+namespace {
+
+struct Headset {
+  device::DeviceType type = device::UnknownType;
+  bool pico = false;
+  bool meta = false;
+};
+
+std::string AndroidProperty(const char* name) {
+  char value[PROP_VALUE_MAX] = {};
+  __system_property_get(name, value);
+  std::string lower(value);
+  std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return lower;
+}
+
+const Headset& GetHeadset() {
+  static const Headset headset = [] {
+    const auto model = AndroidProperty("ro.product.model");
+    const auto picoModel = AndroidProperty("sys.pxr.product.name");
+    const auto vendor = AndroidProperty("ro.product.manufacturer") + " " + AndroidProperty("ro.product.brand");
+    const auto names = model + " " + picoModel + " " + AndroidProperty("ro.product.vendor.model");
+    const auto contains = [&](const char* name) { return names.find(name) != std::string::npos; };
+    Headset result;
+    result.pico = !picoModel.empty() || contains("pico") || contains("a8110") || contains("a9210")
+        || vendor.find("pico") != std::string::npos;
+    result.meta = !result.pico && (contains("quest") || vendor.find("oculus") != std::string::npos
+        || vendor.find("meta") != std::string::npos);
+    if (result.pico) {
+      if (contains("neo3") || contains("neo 3")) result.type = device::PicoNeo3;
+      else if (contains("a9210") || contains("pico 4 ultra") || contains("pico4u")) result.type = device::Pico4U;
+      else if (contains("a8110") || contains("pico 4") || contains("pico4")) result.type = device::Pico4x;
+    } else if (result.meta) {
+      if (contains("quest pro")) result.type = device::MetaQuestPro;
+      else if (contains("quest 3")) result.type = device::MetaQuest3;
+      else if (contains("quest 2")) result.type = device::OculusQuest2;
+      else if (contains("quest")) result.type = device::OculusQuest;
+    }
+    VRB_LOG("OpenXR headset: %s, PICO=%d, Meta=%d", names.c_str(), result.pico, result.meta);
+    return result;
+  }();
+  return headset;
+}
+
+} // namespace
 
 vrb::Matrix
 DeviceUtils::CalculateReorientationMatrix(const vrb::Matrix& aHeadTransform, const vrb::Vector& aHeightPosition) {
@@ -142,35 +193,10 @@ vrb::GeometryPtr DeviceUtils::GetSphereGeometry(vrb::CreationContextPtr& context
 }
 
 device::DeviceType DeviceUtils::GetDeviceTypeFromSystem() {
-    char model[128];
-    int length = PopulateDeviceModelString(model);
-
-    if (deviceNamesMap.empty()) {
-        deviceNamesMap.emplace("Quest", device::OculusQuest);
-        deviceNamesMap.emplace("Quest 2", device::OculusQuest2);
-        deviceNamesMap.emplace("Quest 3", device::MetaQuest3);
-        // So far no need to differentiate between Quest 3 and Quest 3S
-        deviceNamesMap.emplace("Quest 3S", device::MetaQuest3);
-        // So far no need to differentiate between Pico4 and Pico4E
-        deviceNamesMap.emplace("A8110", device::Pico4x);
-        deviceNamesMap.emplace("A9210", device::Pico4U);
-        deviceNamesMap.emplace("Lynx-R1", device::LynxR1);
-        deviceNamesMap.emplace("motorola edge 30 pro", device::LenovoA3);
-        deviceNamesMap.emplace("Quest Pro", device::MetaQuestPro);
-        deviceNamesMap.emplace("VRX", device::LenovoVRX);
-        deviceNamesMap.emplace("Magic Leap 2", device::MagicLeap2);
-        deviceNamesMap.emplace("Pico Neo 3", device::PicoNeo3);
-        deviceNamesMap.emplace("YVR 1", device::PfdmYVR1);
-        deviceNamesMap.emplace("YVR 2", device::PfdmYVR2);
-        deviceNamesMap.emplace("PFDM MR", device::PfdmMR);
-    }
-
-    auto device = deviceNamesMap.find(model);
-    if (device == deviceNamesMap.end()) {
-        VRB_WARN("Device %s is not supported", model);
-        return device::UnknownType;
-    }
-    return device->second;
+  return GetHeadset().type;
 }
 
-}
+bool DeviceUtils::IsPico() { return GetHeadset().pico; }
+bool DeviceUtils::IsMeta() { return GetHeadset().meta; }
+
+} // namespace crow

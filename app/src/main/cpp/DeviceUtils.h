@@ -11,7 +11,6 @@
 #include "vrb/Geometry.h"
 #include "Device.h"
 
-#include <unordered_map>
 
 namespace crow {
 
@@ -32,11 +31,12 @@ public:
                                      uint32_t& aTargetWidth, uint32_t& aTargetHeight);
   static vrb::GeometryPtr GetSphereGeometry(vrb::CreationContextPtr& context, uint32_t resolution, float radius);
   static device::DeviceType GetDeviceTypeFromSystem();
+  static bool IsPico();
+  static bool IsMeta();
 
 private:
   static vrb::Matrix CalculateReorientationMatrixWithThreshold(const vrb::Matrix& aHeadTransform, const vrb::Vector& aHeightPosition,
                                                                const float kPitchUpThreshold, const float kPitchDownThreshold, const float kRollThreshold);
-  static std::unordered_map<std::string, device::DeviceType> deviceNamesMap;
   VRB_NO_DEFAULTS(DeviceUtils)
 };
 

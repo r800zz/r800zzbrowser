@@ -114,7 +114,6 @@ public interface WidgetManagerDelegate {
     void togglePassthrough();
     boolean isPassthroughEnabled();
     boolean isPassthroughSupported();
-    void toggleAiPassthrough(); //r800zz
     void toggleGreenChromaKey(); //r800zz
     void toggleBlackChromaKey(); //r800zz
     void toggleWhiteChromaKey(); //r800zz

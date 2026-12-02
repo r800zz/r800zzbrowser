@@ -1,5 +1,3 @@
-import groovy.json.JsonSlurper
-
 plugins {
     alias libs.plugins.jetbrains.python.envs
 }
@@ -7,12 +5,6 @@ plugins {
 apply plugin: 'com.android.application'
 apply from: "$project.rootDir/tools/gradle/versionCode.gradle"
 apply plugin: 'kotlin-android'
-
-// Apply AGConnect plugin only for Huawei builds
-if (getGradle().getStartParameter().getTaskRequests().toString() =~ /[Hh]vr/
-        || getGradle().getStartParameter().getTaskRequests().toString() =~ /[Vv]isionglass/) {
-    apply plugin: 'com.huawei.agconnect'
-}
 
 def getGitHash = { ->
     def stdout = new ByteArrayOutputStream()
@@ -51,43 +43,8 @@ def getUseDebugSigningOnRelease = { ->
     return false
 }
 
-def getHVRAppId = { ->
-    if (gradle.hasProperty("userProperties.HVR_APP_ID")) {
-        return gradle."userProperties.HVR_APP_ID"
-    }
-    return ""
-}
-
-def getHVRApiKey = { ->
-    def jsonFile = file('agconnect-services.json')
-
-    if (jsonFile.exists()) {
-        def parsedJson = new JsonSlurper().parseText(jsonFile.text)
-        if (parsedJson.client && parsedJson.client.api_key) {
-            return parsedJson.client.api_key
-        }
-    }
-    return ""
-}
-
-def getHVRMLSpeechServices = { ->
-    if (getHVRApiKey().isEmpty()) {
-        return "{ com.r800zz.r800zzbrowser.speech.SpeechServices.VOSK }"
-    } else {
-        return "{ com.r800zz.r800zzbrowser.speech.SpeechServices.VOSK, " +
-                " com.r800zz.r800zzbrowser.speech.SpeechServices.HUAWEI_ASR }";
-    }
-}
-
 def isChromiumAvailable = {
     if (gradle.hasProperty("localProperties.chromium_aar")) {
-        return true
-    }
-    return false
-}
-
-def isWebKitAvailable = {
-    if (gradle.hasProperty("localProperties.webkit_aar")) {
         return true
     }
     return false
@@ -106,6 +63,7 @@ android {
         applicationId "com.r800zz.r800zzbrowser"
         minSdkVersion 29
         targetSdkVersion 34
+        ndk { abiFilters "arm64-v8a" }
         versionCode generatedVersionCode
         //versionName "1.9"
         versionName "1.0"
@@ -120,7 +78,6 @@ android {
         buildConfigField "Float", "DEFAULT_DENSITY", "1.25f"
         buildConfigField "Float", "DEFAULT_WINDOW_DISTANCE", "0.0f"
         buildConfigField "Boolean", "ENABLE_PAGE_ZOOM", "false"
-        buildConfigField "Boolean", "USE_SOUNDPOOL", "true"
         buildConfigField 'String', 'ANNOUNCEMENTS_ENDPOINT', '""'
         buildConfigField 'String', 'EXPERIENCES_ENDPOINT', '""'
         buildConfigField 'String', 'HEYVR_ENDPOINT', '""'
@@ -139,6 +96,7 @@ android {
                          " -DANDROID"
 
                 arguments "-DANDROID_STL=c++_shared"
+                targets "native-lib", "ktx_read"
             }
         }
         javaCompileOptions {
@@ -232,7 +190,7 @@ proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard
 
     applicationVariants.configureEach { variant ->
         // Use different version names for release builds for each backend.
-        def backend = variant.productFlavors.get(2).name
+        def backend = variant.productFlavors.find { it.dimension == "backend" }.name
         variant.outputs.each { output ->
             if (variant.buildType.name == "release") {
                 if (backend == "gecko") {
@@ -244,144 +202,14 @@ proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard
             if (shouldUseStaticVersionCode()) {
                 // Overrides any build created with a generated version code from now to 2115
                 output.versionCodeOverride = 1_99_365_2300
-            } else if (variant.productFlavors[0].name.toLowerCase().startsWith('picoxr')) {
-                // PICO store requires a slightly different version code.
+            } else {
+                // Keep upgrades compatible with the version codes of existing PICO APKs.
                 output.versionCodeOverride = generatedVersionCode + 1900000000
             }
         }
     }
 
     productFlavors {
-        // Supported platforms
-        oculusvr {
-            dimension "platform"
-            minSdkVersion 29
-            targetSdkVersion 32
-            buildConfigField "Boolean", "USE_SOUNDPOOL", "false"
-            externalNativeBuild {
-                cmake {
-                    cppFlags "-DOCULUSVR -DOPENXR"
-                    arguments "-DVR_SDK_EXTRA_LIB=ovrplatform-lib", "-DOCULUSVR=ON", "-DOPENXR=ON"
-                }
-            }
-            manifestPlaceholders = [ headtrackingRequired:"false", permissionToRemove:"android.permission.RECEIVE_BOOT_COMPLETED" ]
-        }
-
-        picoxr {
-            dimension "platform"
-            minSdkVersion 29
-            externalNativeBuild {
-                cmake {
-                    cppFlags " -DPICOXR -DOPENXR -I" + file("src/openxr/cpp").absolutePath
-                    arguments "-DVR_SDK_LIB=picoxr-lib", "-DPICOXR=ON", "-DOPENXR=ON"
-                }
-            }
-        }
-
-        pfdmxr {
-            dimension "platform"
-            externalNativeBuild {
-                cmake {
-                    cppFlags " -DPFDMXR -DOPENXR  -I" + file("src/openxr/cpp").absolutePath
-                    arguments "-DPFDMXR=ON", "-DOPENXR=ON"
-                }
-            }
-        }
-
-        lynx {
-            dimension "platform"
-            externalNativeBuild {
-                cmake {
-                    cppFlags " -DLYNX -DOPENXR -I" + file("src/openxr/cpp").absolutePath
-                    arguments "-DLYNX=ON", "-DOPENXR=ON"
-                }
-            }
-        }
-
-        spaces {
-            dimension "platform"
-            targetSdkVersion 29
-            externalNativeBuild {
-                cmake {
-                    cppFlags " -DSPACES -DOPENXR -I" + file("src/openxr/cpp").absolutePath
-                    arguments "-DSPACES=ON", "-DOPENXR=ON"
-                }
-            }
-        }
-
-        aosp {
-            dimension "platform"
-            targetSdkVersion 29
-            externalNativeBuild {
-                cmake {
-                    cppFlags " -DAOSP -DOPENXR -I" + file("src/openxr/cpp").absolutePath
-                    arguments "-DAOSP=ON", "-DOPENXR=ON"
-                }
-            }
-            buildConfigField "Float", "DEFAULT_DENSITY", "1.0f"
-        }
-
-        hvr {
-            dimension "platform"
-            externalNativeBuild {
-                cmake {
-                    cppFlags " -DHVR -DOPENXR -I" + file("src/openxr/cpp").absolutePath
-                    arguments "-DVR_SDK_LIB=hvr-lib", "-DHVR=ON", "-DOPENXR=ON"
-                }
-            }
-            buildConfigField "String", "HVR_APP_ID", "\"${getHVRAppId()}\""
-            buildConfigField "String", "HVR_API_KEY", "\"${getHVRApiKey()}\""
-            buildConfigField "String", "MK_API_KEY", "\"\""
-            buildConfigField "String[]", "SPEECH_SERVICES", "${getHVRMLSpeechServices()}"
-            buildConfigField "Boolean", "SUPPORTS_SYSTEM_NOTIFICATIONS", "true"
-            buildConfigField "Boolean", "WEBVIEW_IN_PHONE_UI", "true"
-            buildConfigField "Float", "DEFAULT_DENSITY", "1.0f"
-        }
-
-        noapi {
-            dimension "platform"
-            applicationIdSuffix ".noapi"
-            resValue "string", "app_name", "Wolvic NoAPI"
-            externalNativeBuild {
-                cmake {
-                    cppFlags " -DNOAPI"
-                    arguments "-DNOAPI=ON"
-                }
-            }
-        }
-
-        visionglass {
-            dimension "platform"
-            applicationId "com.r800zz.r800zzbrowser"
-            applicationIdSuffix ".visionglass"
-            resValue "string", "app_name", "Wolvic Vision"
-            targetSdkVersion 33
-            externalNativeBuild {
-                cmake {
-                    cppFlags " -DVISIONGLASS"
-                    arguments "-DVISIONGLASS=ON"
-                }
-            }
-            buildConfigField "String", "HVR_API_KEY", "\"${getHVRApiKey()}\""
-            buildConfigField "Float", "DEFAULT_DENSITY", "1.5f"
-            buildConfigField "Float", "DEFAULT_WINDOW_DISTANCE", "1.0f"
-        }
-
-        // Supported ABIs
-        arm64 {
-            dimension "abi"
-            ndk {
-                abiFilters "arm64-v8a"
-            }
-        }
-
-        x64 {
-            dimension "abi"
-            ndk {
-                abiFilters "x86_64"
-            }
-        }
-
         // Supported Backends
         gecko {
             dimension "backend"
@@ -409,77 +237,11 @@ proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard
             buildConfigField 'String', 'PROPS_ENDPOINT', '"https://vr180g.com/browser/props.json"'
         }
 
-        webkit {
-            dimension "backend"
-        }
-
-        // Stores flavor
-        generic {
-            dimension "store"
-        }
-
-        metaStore {
-            dimension "store"
-            applicationIdSuffix ".metastore"
-            externalNativeBuild {
-                cmake {
-                    cppFlags "-DSTORE_BUILD", "-DMETA_APP_ID=5917120145021341"
-                }
-            }
-        }
-
-        mainlandChina {
-            applicationId "com.cn.r800zz.r800zzbrowser"
-            dimension "store"
-            buildConfigField "Boolean", "FXA_USE_CHINA_SERVER", "true"
-            buildConfigField "Boolean", "WEBVIEW_IN_PHONE_UI", "true"
-            buildConfigField "Boolean", "CN_FIRST_RUN_IN_PHONE_UI", "true"
-        }
-
-        magicleap {
-            dimension "store"
-        }
     }
 
     variantFilter { variant ->
-        def platform = variant.getFlavors().get(0).name
-        def abi = variant.getFlavors().get(1).name
-        def backend = variant.getFlavors().get(2).name
-        def store = variant.getFlavors().get(3).name
-
-        // Create x64 variants only for noapi and aosp platforms
-        if (abi == 'x64')
-            variant.setIgnore(platform != 'noapi' && platform !='aosp');
-
-        // Create variants for China only for HVR and Pico platforms
-        if (store == 'mainlandChina' && !(platform.startsWith('hvr') || platform.startsWith('visionglass') || platform.startsWith('picoxr')))
-            variant.setIgnore(true);
-
-        // Create variants for chromium/webkit, only when they are available
-        if (backend == 'chromium' && !isChromiumAvailable())
-            variant.setIgnore(true);
-        if (backend == 'webkit' && !isWebKitAvailable())
-            variant.setIgnore(true);
-
-        // MetaStore only apply to oculusvr builds.
-        if (store == 'metaStore' && !platform.startsWith('oculusvr'))
-            variant.setIgnore(true);
-
-        // MagicLeap only for AOSP x64 builds.
-        if (store == 'magicleap' && (platform != 'aosp' || abi != 'x64'))
-            variant.setIgnore(true);
-        
-    }
-
-    androidComponents {
-        onVariants(selector().all()) { variant ->
-            def platform = variant.productFlavors.get(0).second
-            def store = variant.productFlavors.get(3).second
-
-            // Adjust the applicationId so it matches what the store expects.
-            if (platform == "visionglass" && store == "generic") {
-                variant.applicationId.set("com.r800zz.r800zzbrowser.world.visionglass")
-            }
+        if (variant.getFlavors().any { it.name == "chromium" } && !isChromiumAvailable()) {
+            variant.setIgnore(true)
         }
     }
 
@@ -490,60 +252,12 @@ proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard
                     'src/common/shared',
                     'src/main/cpp/vrb/android/java'
             ]
+            assets.srcDirs += ['src/picoxr/assets', 'src/oculusvr/assets']
         }
 
         release {
             manifest.srcFile getUseDebugSigningOnRelease() ? "src/debug/AndroidManifest.xml"
                                                            : manifest.srcFile
-        }
-
-        oculusvr {
-            java.srcDirs = [
-                    'src/oculusvr/java'
-            ]
-        }
-
-        hvr {
-            java.srcDirs = [
-                    'src/hvr/java',
-                    'src/hvrcommon/java'
-            ]
-            assets.srcDirs = [
-                    'src/hvr/assets'
-            ]
-            res.srcDirs = [
-                    'src/hvr/res',
-                    'src/hvrcommon/res'
-            ]
-        }
-
-        lynx {
-            manifest.srcFile "src/lynx/AndroidManifest.xml"
-        }
-
-        spaces {
-            manifest.srcFile "src/spaces/AndroidManifest.xml"
-        }
-
-        aosp {
-            manifest.srcFile "src/aosp/AndroidManifest.xml"
-        }
-
-        noapi {
-            java.srcDirs = [
-                    'src/noapi/java'
-            ]
-        }
-
-        visionglass {
-            java.srcDirs = [
-                    'src/visionglass/java',
-                    'src/hvrcommon/java'
-            ]
-            res.srcDirs = [
-                    'src/visionglass/res',
-                    'src/hvrcommon/res'
-            ]
         }
 
         gecko {
@@ -558,39 +272,6 @@ proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard
             ]
         }
 
-        webkit {
-            java.srcDirs = [
-                    'src/common/webkit'
-            ]
-        }
-    }
-
-    sourceSets.configureEach { sourceSet ->
-        // oculusvr needs a specific manifest file by its buildtype.
-        def name = sourceSet.name
-        if (name.startsWith('oculusvr')) {
-           if (name.toLowerCase().contains('debug')) {
-                manifest.srcFile "src/oculusvrArmDebug/AndroidManifest.xml"
-           }
-
-           if (name.toLowerCase().contains('release')) {
-               manifest.srcFile getUseDebugSigningOnRelease()
-                   ? "src/oculusvrArmDebug/AndroidManifest.xml"
-                   : "src/oculusvrArmRelease/AndroidManifest.xml"
-           }
-        }
-
-        // visionglass debug builds need to override src/debug/AndroidManifest.xml, which adds
-        // MAIN/LAUNCHER on VRBrowserActivity. On visionglass the launcher activity is
-        // FirstRunActivity, so the debug-added filter would let users skip the legal gate.
-        // Release builds with useDebugSigningOnRelease=true also pull in src/debug/AndroidManifest.xml
-        // (see the `release` source set above), so the same overlay is needed there.
-        if (name.startsWith('visionglass')) {
-            if (name.toLowerCase().contains('debug')
-                || (name.toLowerCase().contains('release') && getUseDebugSigningOnRelease())) {
-                manifest.srcFile "src/visionglassDebug/AndroidManifest.xml"
-            }
-        }
     }
 
     testOptions {
@@ -599,7 +280,7 @@ proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard
 
 
     buildFeatures {
-        flavorDimensions = [ "platform", "abi", "backend", "store" ]
+        flavorDimensions = ["backend"]
         viewBinding true
         prefab true // enable prefab support for various SDK AAR
         dataBinding true
@@ -689,15 +370,8 @@ dependencies {
     implementation libs.work.runtime.ktx
 
     // OpenXR loader — 1.1.x for Meta (16KB-aligned), 1.0.x for all other platforms
-    oculusvrImplementation libs.openxrloader
-    picoxrImplementation libs.openxrloader10
-    pfdmxrImplementation libs.openxrloader10
-    lynxImplementation libs.openxrloader10
-    spacesImplementation libs.openxrloader10
-    aospImplementation libs.openxrloader10
-    hvrImplementation libs.openxrloader10
+    implementation libs.openxrloader
 
-    // Testing
     androidTestImplementation libs.atsl.runner
     androidTestImplementation libs.atsl.junit
     androidTestImplementation libs.espresso.core
@@ -715,28 +389,6 @@ dependencies {
     implementation libs.okhttp
     implementation libs.zip4j
     implementation libs.apache.commonsmath3
-
-    // AOSP
-    aospImplementation libs.games.activity
-
-    // HVR
-    hvrImplementation fileTree(dir: "${project.rootDir}/third_party/hvr", include: ['*.jar'])
-    hvrImplementation libs.huawei.agconnect.core
-    hvrImplementation libs.huawei.agconnect.core.harmony
-    hvrImplementation libs.huawei.hms.hianaalytics
-    hvrImplementation libs.huawei.hms.location
-    hvrImplementation libs.huawei.hms.mlcomputervoiceasr
-    hvrImplementation libs.huawei.hms.push
-
-    // Snapdragon Spaces
-    spacesImplementation fileTree(dir: "${project.rootDir}/third_party/spaces", include: ['*.aar'])
-
-    // Vision Glass
-    visionglassImplementation fileTree(dir: "${project.rootDir}/third_party/aliceimu/", include: ['*.aar'])
-    visionglassImplementation fileTree(dir: "${project.rootDir}/third_party/hvr", include: ['*.jar'])
-    visionglassImplementation libs.huawei.agconnect.core
-    visionglassImplementation libs.huawei.agconnect.core.harmony
-    visionglassImplementation libs.huawei.hms.mlcomputervoiceasr
 
     // gecko
     def branch = "nightly" // "release", "nightly" or "beta"
@@ -759,11 +411,6 @@ dependencies {
         chromiumImplementation 'androidx.fragment:fragment:1.8.6'
     }
 
-    // webkit
-    if (isWebKitAvailable()) {
-        webkitImplementation fileTree(dir: gradle."localProperties.webkit_aar", include: ['*.aar'])
-    }
-
     // openwnn (bundled because it is not published outside of JCenter, which is deprecated)
     implementation fileTree(dir: "${project.rootDir}/libs/openwnn/", include: ['*.aar'])
 
@@ -775,31 +422,7 @@ dependencies {
     implementation libs.opentelemetry.android.instrumentation.sessions
     implementation libs.opentelemetry.exporter.logging
 
-    //implementation 'com.google.mlkit:segmentation-selfie:16.0.0-beta6' //r800zz
-    //implementation(name: 'onnxruntime-release', ext: 'aar') //r800zz MODNet QNN
-    //implementation 'com.microsoft.onnxruntime:onnxruntime-android-qnn:1.27.0' //r800zz MODNet QNN
-    //implementation(name: 'onnxruntime-release', ext: 'aar') //r800zz MODNet QNN
-    //implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.24.3' //r800zz
-/*
-    implementation('com.qualcomm.qti:onnxruntime-android-qnn:2.4.0') {
-      transitive = false
-    } //r800zz MODNet QNN Plugin
-*/
-    implementation(name: 'onnxruntime-release', ext: 'aar') //r800zz MODNet QNN
-
     coreLibraryDesugaring libs.desugar.jdk.libs
-}
-
-repositories {
-    flatDir {
-        dirs 'libs'
-    }
-}
-
-if (findProject(':servo')) {
-    dependencies {
-      oculusvrImplementation project(':servo')
-    }
 }
 
 if (gradle.hasProperty('geckoViewLocalArm') || gradle.hasProperty('geckoViewLocalX86')) {
@@ -828,27 +451,6 @@ android.applicationVariants.configureEach { variant ->
         println "MLS_TOKEN added from .mls_token file"
     } catch (FileNotFoundException ignored) {
         buildConfigField 'String', 'MLS_TOKEN', '""'
-    }
-
-    def platform = variant.productFlavors.get(0).name
-    def store = variant.productFlavors.get(3).name
-
-    // Default homepages and voice recognition services for China releases.
-    // HVR packages for mainland china must only use HVR speech recognition system.
-    if (store == "mainlandChina") {
-        if (platform.toLowerCase().startsWith('hvr')) {
-            variant.resValue 'string', 'HOMEPAGE_URL', '"https://vr180g.com/?l=cn"'
-            variant.buildConfigField "String[]", "SPEECH_SERVICES", "{ com.r800zz.r800zzbrowser.speech.SpeechServices.HUAWEI_ASR }"
-        } else if (platform.toLowerCase().startsWith('visionglass')) {
-            variant.resValue 'string', 'HOMEPAGE_URL', '"https://vr180g.com/?l=cn"'
-            variant.buildConfigField "String[]", "SPEECH_SERVICES", "{ com.r800zz.r800zzbrowser.speech.SpeechServices.HUAWEI_ASR }"
-        } else if (platform.toLowerCase().startsWith('picoxr')) {
-            variant.resValue 'string', 'HOMEPAGE_URL', '"https://vr180g.com/?l=cn"'
-            variant.buildConfigField "String[]", "SPEECH_SERVICES", "{ com.r800zz.r800zzbrowser.speech.SpeechServices.VOSK }"
-        }  else if (platform.toLowerCase().startsWith('pfdmxr')) {
-            variant.resValue 'string', 'HOMEPAGE_URL', '"https://vr180g.com/?l=cn"'
-            variant.buildConfigField "String[]", "SPEECH_SERVICES", "{ com.r800zz.r800zzbrowser.speech.SpeechServices.VOSK }"
-        }
     }
 
     // Append "Dev" to the app name for debug builds. We do it by directly modifying the resource

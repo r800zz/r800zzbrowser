@@ -11,11 +11,7 @@
 #include "vrb/Logger.h"
 #include "vrb/GLError.h"
 #include "BrowserEGLContext.h"
-#if (AOSP)
-#include <game-activity/native_app_glue/android_native_app_glue.h>
-#else
 #include <android_native_app_glue.h>
-#endif
 #include <cstdlib>
 #include <vrb/RunnableQueue.h>
 #if defined(OPENXR)
@@ -25,9 +21,6 @@
 #define STR(x) #x
 #define TO_STRING(x) STR(x)
 
-#if defined(OCULUSVR) && defined(STORE_BUILD)
-#include "OVR_Platform.h"
-#endif
 
 #include <android/looper.h>
 #include <unistd.h>
@@ -146,11 +139,7 @@ android_main(android_app *aAppState) {
 
   sAppContext->mQueue->AttachToThread();
 
-#if (AOSP)
-  jobject activity = aAppState->activity->javaGameActivity;
-#else
   jobject activity = aAppState->activity->clazz;
-#endif
 
   // Create Browser context
   crow::VRBrowser::InitializeJava(jniEnv, activity);
@@ -160,21 +149,6 @@ android_main(android_app *aAppState) {
   sAppContext->mJavaContext.vm = aAppState->activity->vm;
   sAppContext->mJavaContext.activity = activity;
 
-#if defined(OCULUSVR) && defined(STORE_BUILD)
-  if (!ovr_IsPlatformInitialized()) {
-      VRB_LOG("Performing entitlement with appId %s", TO_STRING(META_APP_ID));
-      auto result = ovr_PlatformInitializeAndroidAsynchronous(TO_STRING(META_APP_ID), sAppContext->mJavaContext.activity, jniEnv);
-      if (result == invalidRequestID) {
-          // Initialization failed which means either the oculus service isn’t on the machine or they’ve hacked their DLL.
-          VRB_ERROR("ovr_PlatformInitializeAndroidAsynchronous failed: %d", (int32_t) result);
-          VRBrowser::HaltActivity(0);
-      } else {
-          VRB_LOG("ovr_PlatformInitializeAndroidAsynchronous succeeded");
-      }
-  } else {
-      ovr_Entitlement_GetIsViewerEntitled();
-  }
-#endif
 
   sAppContext->mDevice = PlatformDeviceDelegate::Create(BrowserWorld::Instance().GetRenderContext(), &sAppContext->mJavaContext);
   BrowserWorld::Instance().RegisterDeviceDelegate(sAppContext->mDevice);
@@ -217,11 +191,7 @@ android_main(android_app *aAppState) {
     // We need to call ProcessEvents to make sure we receive the event.
     sAppContext->mDevice->ProcessEvents();
     if (sAppContext->mDevice->ShouldExitRenderLoop()) {
-#if (AOSP)
-      GameActivity_finish(aAppState->activity);
-#else
       ANativeActivity_finish(aAppState->activity);
-#endif
       continue;
     }
 #endif

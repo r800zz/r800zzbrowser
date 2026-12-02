@@ -135,7 +135,7 @@
                     android:layout_height="wrap_content"
                     app:buttonText="@string/privacy_options_tracking_exceptions_v1"
                     app:description="@string/privacy_options_tracking"
-                    app:visibleGone="@{BuildConfig.FLAVOR_backend != &quot;chromium&quot;}" />
+                    app:visibleGone="@{BuildConfig.FLAVOR != &quot;chromium&quot;}" />
 
                 <com.r800zz.r800zzbrowser.ui.views.settings.RadioGroupVSetting
                     android:id="@+id/trackingProtectionRadio"
@@ -146,7 +146,7 @@
                     app:options="@array/privacy_options_tracking"
                     app:descriptions="@array/privacy_options_tracking_description"
                     app:values="@array/privacy_options_tracking_values"
-                    app:visibleGone="@{BuildConfig.FLAVOR_backend != &quot;chromium&quot;}" />
+                    app:visibleGone="@{BuildConfig.FLAVOR != &quot;chromium&quot;}" />
 
                 <com.r800zz.r800zzbrowser.ui.views.settings.ButtonSetting
                     android:id="@+id/clearCookiesSite"

@@ -141,17 +141,16 @@ struct DeviceDelegateOpenXR::State {
       cameras[i] = vrb::CameraEye::Create(localContext->GetRenderThreadCreationContext());
     }
 
-#ifndef HVR
-    PFN_xrInitializeLoaderKHR initializeLoaderKHR;
+    PFN_xrInitializeLoaderKHR initializeLoaderKHR = nullptr;
     CHECK_XRCMD(xrGetInstanceProcAddr(nullptr, "xrInitializeLoaderKHR", reinterpret_cast<PFN_xrVoidFunction*>(&initializeLoaderKHR)));
     XrLoaderInitInfoAndroidKHR loaderData;
     memset(&loaderData, 0, sizeof(loaderData));
     loaderData.type = XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR;
     loaderData.next = nullptr;
     loaderData.applicationVM = javaContext->vm;
-    loaderData.applicationContext = javaContext->env->NewGlobalRef(javaContext->activity);
-    initializeLoaderKHR(reinterpret_cast<XrLoaderInitInfoBaseHeaderKHR*>(&loaderData));
-#endif
+    loaderData.applicationContext = javaContext->activity;
+    CHECK(initializeLoaderKHR != nullptr);
+    CHECK_XRCMD(initializeLoaderKHR(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&loaderData)));
 
     // Initialize the XrInstance
     OpenXRExtensions::Initialize();
@@ -185,23 +184,20 @@ struct DeviceDelegateOpenXR::State {
     if (OpenXRExtensions::IsExtensionSupported(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)) {
         extensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
     }
-#if defined(OCULUSVR) || defined(PFDMXR)
-    if (OpenXRExtensions::IsExtensionSupported(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME)) {
-      extensions.push_back(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
+    if (DeviceUtils::IsMeta()) {
+      if (OpenXRExtensions::IsExtensionSupported(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME)) {
+        extensions.push_back(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
+      }
+      if (OpenXRExtensions::IsExtensionSupported(XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME)) {
+        extensions.push_back(XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME);
+      }
     }
-    if (OpenXRExtensions::IsExtensionSupported(XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME)) {
-      extensions.push_back(XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME);
-    }
-#endif
     if (OpenXRExtensions::IsExtensionSupported(XR_KHR_COMPOSITION_LAYER_COLOR_SCALE_BIAS_EXTENSION_NAME))
         extensions.push_back(XR_KHR_COMPOSITION_LAYER_COLOR_SCALE_BIAS_EXTENSION_NAME);
 
     if (OpenXRExtensions::IsExtensionSupported(XR_FB_PASSTHROUGH_EXTENSION_NAME)) {
       extensions.push_back(XR_FB_PASSTHROUGH_EXTENSION_NAME);
     }
-
-    if (OpenXRExtensions::IsExtensionSupported(XR_ML_ML2_CONTROLLER_INTERACTION_EXTENSION_NAME))
-        extensions.push_back(XR_ML_ML2_CONTROLLER_INTERACTION_EXTENSION_NAME);
 
     if (OpenXRExtensions::IsExtensionSupported(XR_EXTX_OVERLAY_EXTENSION_NAME))
         extensions.push_back(XR_EXTX_OVERLAY_EXTENSION_NAME);
@@ -211,9 +207,6 @@ struct DeviceDelegateOpenXR::State {
 
     if (OpenXRExtensions::IsExtensionSupported(XR_FB_RENDER_MODEL_EXTENSION_NAME))
         extensions.push_back(XR_FB_RENDER_MODEL_EXTENSION_NAME);
-
-    if (OpenXRExtensions::IsExtensionSupported(XR_ML_FRAME_END_INFO_EXTENSION_NAME))
-        extensions.push_back(XR_ML_FRAME_END_INFO_EXTENSION_NAME);
 
     if (OpenXRExtensions::IsExtensionSupported(XR_EXT_HAND_INTERACTION_EXTENSION_NAME))
         extensions.push_back(XR_EXT_HAND_INTERACTION_EXTENSION_NAME);
@@ -513,11 +506,7 @@ struct DeviceDelegateOpenXR::State {
   }
 
   XrSwapchainCreateInfo GetSwapChainCreateInfo(uint32_t w = 0, uint32_t h = 0) {
-#if OCULUSVR || PFDMXR
-    const int64_t colorFormat = GL_SRGB8_ALPHA8;
-#else
-    const int64_t colorFormat = GL_RGBA8;
-#endif
+    const int64_t colorFormat = DeviceUtils::IsMeta() ? GL_SRGB8_ALPHA8 : GL_RGBA8;
     CHECK_MSG(SupportsColorFormat(colorFormat), "Runtime doesn't support selected swapChain color format");
 
     CHECK(viewConfig.size() > 0);
@@ -749,9 +738,6 @@ struct DeviceDelegateOpenXR::State {
       // is disabled we'll select 72hz which is the only one advertised by OpenXR in that case.
       case device::Pico4x:
       case device::Pico4U:
-      case device::PfdmYVR1:
-      case device::PfdmYVR2:
-      case device::PfdmMR:
         suggestedRefreshRate = 90.0;
         break;
       case device::OculusQuest:
@@ -1079,10 +1065,8 @@ DeviceDelegateOpenXR::StartFrame(const FramePrediction aPrediction) {
     return;
   }
 
-#if OCULUSVR || PICOXR || PFDMXR
   // Fix brigthness issue.
   glDisable(GL_FRAMEBUFFER_SRGB_EXT);
-#endif
 
   CHECK(m.session != XR_NULL_HANDLE);
   CHECK(m.viewSpace != XR_NULL_HANDLE);
@@ -1120,12 +1104,6 @@ DeviceDelegateOpenXR::StartFrame(const FramePrediction aPrediction) {
   }
 
   vrb::Matrix head = XrPoseToMatrix(location.pose);
-#if HVR
-  if (IsPositionTrackingSupported()) {
-    // Convert from floor to local (HVR doesn't support stageSpace yet)
-    head.TranslateInPlace(vrb::Vector(-m.firstPose->position.x, -m.firstPose->position.y, -m.firstPose->position.z));
-  }
-#endif
 
   if (m.renderMode == device::RenderMode::StandAlone) {
     head.TranslateInPlace(kAverageHeight);
@@ -1154,19 +1132,6 @@ DeviceDelegateOpenXR::StartFrame(const FramePrediction aPrediction) {
       xrLocateSpace(m.localSpace, m.stageSpace, m.predictedDisplayTime, &stageLocation);
       vrb::Matrix transform = XrPoseToMatrix(stageLocation.pose);
       m.immersiveDisplay->SetSittingToStandingTransform(transform);
-#if HVR
-      // Workaround for empty stage transform bug in HVR
-      if (IsPositionTrackingSupported()) {
-          m.immersiveDisplay->SetSittingToStandingTransform(
-                  vrb::Matrix::Translation(vrb::Vector(0.0f, m.firstPose->position.y, 0.0f)));
-      } else {
-          m.immersiveDisplay->SetSittingToStandingTransform(
-                  vrb::Matrix::Translation(kAverageHeight));
-      }
-#elif LYNX || SPACES
-      // Stage space coordinates are wrong. As an example the returned Y value is 0.008.
-      m.immersiveDisplay->SetSittingToStandingTransform(vrb::Matrix::Translation(kAverageHeight * 0.7));
-#endif
     }
 
     m.immersiveDisplay->SetCapabilityFlags(caps);
@@ -1221,9 +1186,6 @@ DeviceDelegateOpenXR::StartFrame(const FramePrediction aPrediction) {
   // Update controllers
   if (m.input && m.controller) {
     vrb::Vector offsets = vrb::Vector::Zero();
-#if defined(HVR)
-    offsets.y() = -m.firstPose->position.y;
-#endif
     m.input->Update(frameState, m.localSpace, head, offsets, m.renderMode, m.pointerMode, m.handTrackingEnabled, *m.controller);
   }
 
@@ -1625,11 +1587,6 @@ DeviceDelegateOpenXR::EnterVR(const crow::BrowserEGLContext& aEGLContext) {
   m.firstPose = std::nullopt;
 
   if (m.session != XR_NULL_HANDLE && m.graphicsBinding.context == aEGLContext.Context()) {
-#if HVR
-    // Session already created, call begin again. This can happen for example in HVR when reentering
-    // the security zone, because HVR forces us to stop and end the session when exiting.
-    m.BeginXRSession();
-#endif
     ProcessEvents();
     return;
   }
@@ -1685,12 +1642,10 @@ DeviceDelegateOpenXR::EnterVR(const crow::BrowserEGLContext& aEGLContext) {
       m.handMeshRenderer = HandMeshRendererGeometry::Create(create);
       m.input->SetHandMeshBufferSizes(m.handMeshProperties->indexCount, m.handMeshProperties->vertexCount);
     } else {
-#if defined(PICOXR)
       // Due to unreliable hand-tracking orientation data on Pico devices running system
       // versions earlier than 5.7.1, we use the Spheres strategy.
-      if (CompareBuildIdString(kPicoVersionHandTrackingUpdate))
+      if (DeviceUtils::IsPico() && CompareBuildIdString(kPicoVersionHandTrackingUpdate))
         m.handMeshRenderer = HandMeshRendererSpheres::Create(create);
-#endif
     }
 
     if (!m.handMeshRenderer)
@@ -1718,9 +1673,6 @@ DeviceDelegateOpenXR::LeaveVR() {
   if (m.session == XR_NULL_HANDLE) {
     return;
   }
-#ifdef HVR
-  xrRequestExitSession(m.session);
-#endif
   ProcessEvents();
 }
 

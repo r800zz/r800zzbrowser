@@ -253,11 +253,7 @@ FileDoesNotExist (const std::string& aName) {
 
 std::string
 Skybox::ValidateCustomSkyboxAndFindFileExtension(const std::string& aBasePath) {
-#if defined(PICOXR) || defined(OCULUSVR) || defined(PFDMXR)
   const std::string& colorSpace = "_srgb";
-#else
-  const std::string& colorSpace = "";
-#endif
   auto path = [&](const std::string& name, const std::string& extension) {
       return aBasePath + "/" + name + colorSpace + extension;
   };

@@ -110,13 +110,15 @@ class WebExtensionControllerImpl implements WWebExtensionController {
 
     @NonNull
     @Override
-    public WResult<WebExtension> enable(@NonNull WebExtension extension, int source) {
+    public WResult<WebExtension> enable(@NonNull WebExtension extension,
+            @org.mozilla.geckoview.WebExtensionController.EnableSources int source) {
         return map(mController.enable(toGeckoExtension(extension), source));
     }
 
     @NonNull
     @Override
-    public WResult<WebExtension> disable(@NonNull WebExtension extension, int source) {
+    public WResult<WebExtension> disable(@NonNull WebExtension extension,
+            @org.mozilla.geckoview.WebExtensionController.EnableSources int source) {
         return map(mController.disable(toGeckoExtension(extension), source));
     }
 
@@ -125,7 +127,7 @@ class WebExtensionControllerImpl implements WWebExtensionController {
     public WResult<List<WebExtension>> list() {
         return new ResultImpl<>(mController.list().map(list -> (list != null) ?
                 list.stream()
-                        .filter(ext -> ext != null && ext.id != null)
+                        .filter(ext -> ext != null)
                         .map(ext -> new GeckoWebExtension(ext, mRuntime))
                         .collect(Collectors.toList())
                 : null));

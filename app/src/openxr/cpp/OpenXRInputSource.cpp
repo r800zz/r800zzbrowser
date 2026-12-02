@@ -71,13 +71,7 @@ XrResult OpenXRInputSource::Initialize()
     RETURN_IF_XR_FAILED(mActionSet.GetOrCreateAction(XR_ACTION_TYPE_VIBRATION_OUTPUT, "haptic", OpenXRHandFlags::Both, mHapticAction));
 
     // Filter mappings
-#if HVR
-    // Huawei glasses can be attached to multiple phones, so we can't filter by device type.
-    bool systemIs6DoF = mSystemProperties.trackingProperties.positionTracking == XR_TRUE;
-    mDeviceType = systemIs6DoF ? device::HVR6DoF : device::HVR3DoF;
-#else
     mDeviceType = DeviceUtils::GetDeviceTypeFromSystem();
-#endif
     for (auto& mapping: OpenXRInputMappings) {
       // Always populate default/fall-back profiles
       if (mapping.controllerType == device::UnknownType) {
@@ -289,16 +283,6 @@ std::optional<XrVector2f> OpenXRInputSource::GetAxis(OpenXRAxisType axisType) co
     if (XR_FAILED(GetActionState(it->second, &axis)))
         return std::nullopt;
 
-#if HVR
-    // Workaround for HVR controller precision issues
-    const float kPrecision = 0.16;
-    if (abs(axis.x) < kPrecision && abs(axis.y) < kPrecision) {
-      axis.x = 0;
-      axis.y = 0;
-    }
-    if (mSystemProperties.trackingProperties.positionTracking == XR_TRUE)
-        axis.y = -axis.y;
-#endif
 
     return axis;
 }
@@ -422,9 +406,8 @@ XrResult OpenXRInputSource::SuggestBindings(SuggestedBindings& bindings) const
         RETURN_IF_XR_FAILED(CreateBinding(mapping.path, mGripAction, mSubactionPathName + "/" + kPathGripPose, bindings));
         RETURN_IF_XR_FAILED(CreateBinding(mapping.path, mPointerAction, mSubactionPathName + "/" + kPathAimPose, bindings));
 
-        // FIXME: reenable this once MagicLeap OS v1.8 is released as it has a fix for this.
         // Otherwise the hand interaction profile is not properly used.
-        if (OpenXRExtensions::IsExtensionSupported(XR_EXT_HAND_INTERACTION_EXTENSION_NAME) && (DeviceUtils::GetDeviceTypeFromSystem() != device::MagicLeap2)) {
+        if (OpenXRExtensions::IsExtensionSupported(XR_EXT_HAND_INTERACTION_EXTENSION_NAME)) {
             RETURN_IF_XR_FAILED(CreateBinding(mapping.path, mPinchPoseAction, mSubactionPathName + "/" + kPinchPose, bindings));
             RETURN_IF_XR_FAILED(CreateBinding(mapping.path, mPokePoseAction, mSubactionPathName + "/" + kPokePose, bindings));
         }
@@ -547,12 +530,6 @@ bool OpenXRInputSource::GetHandTrackingInfo(XrTime predictedDisplayTime, XrSpace
 
     CHECK_XRCMD(OpenXRExtensions::sXrLocateHandJointsEXT(mHandTracker, &locateInfo, &jointLocations));
     mHasHandJoints = jointLocations.isActive;
-#if defined(SPACES)
-    // Bug in Spaces runtime, isActive returns always false, force it to true for the A3.
-    // https://gitlab.freedesktop.org/monado/monado/-/issues/263
-    if (mDeviceType == device::LenovoA3)
-        mHasHandJoints = true;
-#endif
 
     // Even if the SDK reports the hand tracking as active we still need to check the validity
     // of the joint positions to determine if we should render the hands or not. Some SDKs return
@@ -632,11 +609,10 @@ OpenXRInputSource::PopulateHandJointLocations(device::RenderMode renderMode, std
         jointTransforms[i] = transform;
         jointRadii[i] = mHandJoints[i].radius;
     }
-#if defined(PICOXR)
     // Scale joints according to their radius (for rendering). This is currently only
     // relevant on Pico with system version earlier than 5.7.1, where we are using spheres
     // to render the hands instead of a proper hand model due to incorrect joint orientation.
-    if (CompareBuildIdString(kPicoVersionHandTrackingUpdate)) {
+    if (DeviceUtils::IsPico() && CompareBuildIdString(kPicoVersionHandTrackingUpdate)) {
         for (int i = 0; i < mHandJoints.size(); i++) {
             if (IsHandJointPositionValid((XrHandJointEXT) i, mHandJoints)) {
                 float radius = mHandJoints[i].radius;
@@ -646,7 +622,6 @@ OpenXRInputSource::PopulateHandJointLocations(device::RenderMode renderMode, std
             }
         }
     }
-#endif
 }
 
 void OpenXRInputSource::EmulateControllerFromHand(device::RenderMode renderMode, XrTime predictedDisplayTime, const vrb::Matrix& head, const vrb::Matrix& handJointForAim, DeviceDelegate::PointerMode pointerMode, bool usingEyeTracking, const vrb::Matrix& eyeTrackingTransform, ControllerDelegate& delegate)
@@ -655,10 +630,7 @@ void OpenXRInputSource::EmulateControllerFromHand(device::RenderMode renderMode,
 
     // This is not really needed. It's just an optimization for devices taking over the control of
     // hands when facing head. In those cases we don't need to do all the matrix computations.
-    bool systemTakesOverWhenHandsFacingHead = false;
-#if defined(OCULUSVR)
-    systemTakesOverWhenHandsFacingHead = true;
-#endif
+    const bool systemTakesOverWhenHandsFacingHead = DeviceUtils::IsMeta();
     bool hasAim = mGestureManager->hasAim();
     bool systemGestureDetected = mGestureManager->systemGestureDetected(handJointForAim, head);
 
@@ -704,15 +676,13 @@ void OpenXRInputSource::EmulateControllerFromHand(device::RenderMode renderMode,
     // rotated relative to the corresponding pose of the controllers, and the rotation is
     // different for each hand in the case of Quest. So here correct the transformation matrix
     // by an angle that was obtained empirically.
-#if defined(PICOXR)
     // On Pico, this only affects system versions earlier than 5.7.1
-    if (CompareBuildIdString(kPicoVersionHandTrackingUpdate)) {
+    if (DeviceUtils::IsPico() && CompareBuildIdString(kPicoVersionHandTrackingUpdate)) {
         float correctionAngle = -M_PI_2;
         pointerTransform
             .PostMultiplyInPlace(vrb::Matrix::Rotation(vrb::Vector(0.0, 1.0, 0.0),correctionAngle)
             .PostMultiply(vrb::Matrix::Rotation(vrb::Vector(0.0, 0.0, 1.0), correctionAngle)));
     }
-#endif
 
     device::CapabilityFlags flags = device::Orientation | device::Position;
     if (pointerMode == DeviceDelegate::PointerMode::TRACKED_POINTER) {
@@ -774,12 +744,7 @@ void OpenXRInputSource::Update(const XrFrameState& frameState, XrSpace localSpac
     // Pose transforms.
     bool isAimPoseActive { false };
     XrSpaceLocation aimLocation { XR_TYPE_SPACE_LOCATION };
-#if defined(HVR)
-    // HVR runtime is buggy and does not return valid values unless we use local space as base space.
-    if (XR_FAILED(GetPoseState(mPointerAction,  mPointerSpace, localSpace, frameState, isAimPoseActive, aimLocation))) {
-#else
     if (XR_FAILED(GetPoseState(mPointerAction,  mPointerSpace, mGripSpace, frameState, isAimPoseActive, aimLocation))) {
-#endif
         delegate.SetEnabled(mIndex, false);
         return;
     }
@@ -787,13 +752,7 @@ void OpenXRInputSource::Update(const XrFrameState& frameState, XrSpace localSpac
     bool isControllerUnavailable = (aimLocation.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) == 0;
     auto gotHandTrackingInfo = false;
     auto handFacesHead = false;
-#if defined(PICOXR)
-    // Pico does continuously track the controllers even when left alone. That's why we return
-    // always true so that we always check hand tracking just in case (unless it's disabled).
-    bool mustAlwaysCheckHandTracking = handTrackingEnabled;
-#else
-    bool mustAlwaysCheckHandTracking = false;
-#endif
+    const bool mustAlwaysCheckHandTracking = DeviceUtils::IsPico() && handTrackingEnabled;
     if (isControllerUnavailable || mUsingHandInteractionProfile || mustAlwaysCheckHandTracking) {
         if (!handTrackingEnabled) {
             delegate.SetEnabled(mIndex, false);
@@ -881,15 +840,8 @@ void OpenXRInputSource::Update(const XrFrameState& frameState, XrSpace localSpac
         vrb::Matrix origAimTransform = XrPoseToMatrix(aimLocation.pose);
         vrb::Matrix beamTransform;
         if (gridPositionValid && aimPositionValid) {
-#ifdef HVR
-            // HVR runtime returns aim for both grip and aim poses, so we invent the grip pose
-            auto emulatedGripToAimTransform = vrb::Matrix::Rotation(vrb::Vector(1.0, 0.0, 0.0), M_PI_4);
-            controllerTransform = origAimTransform.PostMultiply(emulatedGripToAimTransform);
-            beamTransform = emulatedGripToAimTransform.Inverse();
-#else
             controllerTransform = XrPoseToMatrix(gripLocation.pose);
             beamTransform = origAimTransform;
-#endif
         } else {
             controllerTransform = gridPositionValid ? XrPoseToMatrix(gripLocation.pose) : origAimTransform;
             beamTransform = vrb::Matrix::Identity();
@@ -919,13 +871,8 @@ void OpenXRInputSource::Update(const XrFrameState& frameState, XrSpace localSpac
                 // Transform: aim pose from grip space.
                 delegate.SetTransform(mIndex, beamTransform);
 #else
-#ifdef HVR
-                // Transform: HVR always provide aim pose from local space so use it directly.
-                delegate.SetTransform(mIndex, origAimTransform);
-#else
                 // Transform: aim pose from local space. We compute it as grip * (aim relative to grip)
                 delegate.SetTransform(mIndex, controllerTransform.PostMultiply(origAimTransform));
-#endif // HVR
 #endif // CHROMIUM
                 delegate.SetImmersiveBeamTransform(mIndex,controllerTransform);
                 break;
