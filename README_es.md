@@ -130,12 +130,6 @@ Esta implementación es experimental y actualmente no admite WebXR hit-test.
 
 Es posible que aún queden algunos errores de WebXR.
 
-## AI Passthrough
-
-La versión para PICO incluye una función experimental de eliminación de fondo mediante IA.
-
-Esta función intenta hacer transparente el fondo mediante segmentación de imagen con IA. Actualmente es experimental y puede no funcionar bien en todas las situaciones.
-
 ## Desarrollo
 
 R800ZZbrowser es una aplicación Android nativa.
